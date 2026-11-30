@@ -138,13 +138,14 @@ import {
 
   window.addEventListener("message", onWindowMessage);
 
-  function requestWorkspaceStateFromPage(timeoutMs = 1500) {
+  function requestWorkspaceStateFromPage(timeoutMs) {
     if (!isGleamWorkspacePage()) return Promise.resolve(null);
+    const effectiveTimeout = timeoutMs ?? (hasWorkspaceBridgeMarker() ? 1500 : 300);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (workspaceStateResolver === finish) workspaceStateResolver = null;
         resolve(null);
-      }, timeoutMs);
+      }, effectiveTimeout);
       const finish = (value) => {
         clearTimeout(timer);
         resolve(value);

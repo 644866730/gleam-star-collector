@@ -326,11 +326,8 @@ async function probeWorkspaceTab(tab, knownOrigins = []) {
 async function discoverWorkspaceTabs() {
   const [tabs, settings] = await Promise.all([chrome.tabs.query({}), getSettings()]);
   const knownOrigins = settings.workspaceOrigins || [];
-  const found = [];
-  for (const tab of tabs) {
-    const probed = await probeWorkspaceTab(tab, knownOrigins);
-    if (probed) found.push(probed);
-  }
+  const probedList = await Promise.all(tabs.map((tab) => probeWorkspaceTab(tab, knownOrigins)));
+  const found = probedList.filter(Boolean);
   // Remove closed tabs
   const openIds = new Set(tabs.map((t) => t.id));
   for (const id of Array.from(workspaceTabs.keys())) {
