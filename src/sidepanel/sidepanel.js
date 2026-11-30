@@ -37,7 +37,6 @@ const state = {
   selectedOrder: [],
   basket: [],
   splitTallImages: false,
-  syncProductMeta: true,
   previewCache: new Map(),
   previewLoading: new Set(),
   importing: false,
@@ -106,7 +105,6 @@ const els = {
   boundOriginsList: document.getElementById("boundOriginsList"),
   chkPreferHighRes: document.getElementById("chkPreferHighRes"),
   chkAutoSwitch: document.getElementById("chkAutoSwitch"),
-  chkSyncMeta: document.getElementById("chkSyncMeta"),
   chkDefaultSplitTall: document.getElementById("chkDefaultSplitTall"),
   guideModal: document.getElementById("guideModal"),
   btnCloseGuide: document.getElementById("btnCloseGuide"),
@@ -811,7 +809,6 @@ function renderSettingsModal() {
   els.inputWorkspaceUrl.value = settings.defaultWorkspaceUrl || "";
   els.chkPreferHighRes.checked = settings.preferHighRes !== false;
   els.chkAutoSwitch.checked = settings.autoSwitchToWorkspace !== false;
-  els.chkSyncMeta.checked = state.syncProductMeta;
   els.chkDefaultSplitTall.checked = Boolean(settings.splitTallImages);
 
   const ws = currentWorkspace();
@@ -1007,8 +1004,6 @@ async function startImport(explicitItems = null) {
   setProgress(8);
   renderFooter();
 
-  const shouldSendMeta = Boolean(limits.supportsProductText && !fromBasket && state.syncProductMeta && state.scan?.productMeta?.productName);
-
   try {
     const resp = await chrome.runtime.sendMessage({
       type: MSG.BG_IMPORT_IMAGES,
@@ -1020,7 +1015,7 @@ async function startImport(explicitItems = null) {
         sourceUrl: state.scan?.url || state.activeTab?.url || "",
         sourceTitle: state.scan?.title || state.activeTab?.title || "",
         sourceSite: fromBasket ? "采图篮" : (state.scan?.site?.name || "采图"),
-        productMeta: shouldSendMeta ? state.scan.productMeta : null,
+        productMeta: null,
         splitTallImages: Boolean(state.splitTallImages),
         maxOutputCount,
         preferredWorkspaceTabId: state.selectedWorkspaceTabId,
@@ -1033,7 +1028,6 @@ async function startImport(explicitItems = null) {
       const target = COMMERCE_TARGETS[kind];
       const details = [];
       if (resp.stats?.splitSourceCount > 0) details.push(`长图拆分为 ${resp.stats.splitCreatedCount} 屏`);
-      if (resp.filledProductName) details.push("已同步商品名称");
       if (state.failedItems.length) details.push(`${state.failedItems.length} 张失败可重试`);
       const suffix = details.length ? `（${details.join(" · ")}）` : "";
       setStatus(`已导入 ${resp.importedCount} 张到「${target.shortLabel}」${suffix}`);
@@ -1355,9 +1349,6 @@ els.chkAutoSwitch.addEventListener("change", async () => {
     payload: { autoSwitchToWorkspace: els.chkAutoSwitch.checked },
   });
   if (resp?.ok) state.settings = resp.settings;
-});
-els.chkSyncMeta.addEventListener("change", () => {
-  state.syncProductMeta = els.chkSyncMeta.checked;
 });
 els.chkDefaultSplitTall.addEventListener("change", async () => {
   state.splitTallImages = els.chkDefaultSplitTall.checked;

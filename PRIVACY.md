@@ -24,7 +24,6 @@ Gleam Star 电商采图助手（以下简称“本扩展”）非常重视您的
 | 数据类型 | 触发条件 | 处理与存储位置 | 保留期限 |
 |---|---|---|---|
 | 当前网页候选图片链接与尺寸 | 仅当用户打开侧边栏或点击「刷新 / 加载详情」 | 仅在当前标签页与侧边栏内存中临时展示，不上传第三方 | 关闭页面或切换标签页后即丢弃 |
-| 可选的商品标题与卖点文本 | 仅在用户于设置中启用“同步填充商品标题与卖点”且主动导入主图/详情页/非实体套图时 | 随当次导入直接填充到您的工作台表单 | 不在本扩展中持久保存 |
 | 用户勾选导入的图片文件 | 仅当用户主动点击「导入」或右键发送图片 | 在本地转码后通过同源 `window.postMessage` 直接传入您的工作台标签页；若工作台暂未登录或未打开，临时缓存在浏览器本地 IndexedDB（`gs_collector_pending_v1`）以便一键续传 | 续传成功或点击「丢弃」后立即删除；未处理批次 24 小时后自动清理 |
 | 跨页采图篮 | 仅当用户主动点击「+ 采图篮」 | 浏览器会话存储 `chrome.storage.session` | 关闭浏览器后自动清空，或随时点击「清空篮」删除 |
 | 扩展偏好设置与已绑定工作台域名 | 用户主动修改设置或点击「绑定此站」 | 浏览器本地存储 `chrome.storage.local` | 保留至您手动移除或卸载扩展 |
@@ -52,7 +51,7 @@ Gleam Star 电商采图助手（以下简称“本扩展”）非常重视您的
 
 ### 5. 您的控制权与数据清除
 
-- 您可以随时在扩展设置（右上角 `⚙`）中查看并移除已绑定的工作台域名、关闭“同步填充商品标题与卖点”或“自动切回工作台”等选项。
+- 您可以随时在扩展设置（右上角 `⚙`）中查看并移除已绑定的自定义工作台域名、关闭「自动切回工作台」或「默认自动切分超长详情图」等选项。
 - 您可以随时在浏览器扩展管理页禁用或卸载本扩展；卸载后，浏览器将自动彻底清除本扩展在 `chrome.storage` 和 IndexedDB 中保存的全部本地数据。
 
 ### 6. 政策更新与联系方式
@@ -75,7 +74,7 @@ Gleam Star Collector ("the Extension") respects your privacy and is designed wit
 
 ### 2. Data Processed Locally & Retention
 
-- **Candidate Image Metadata (in-memory only):** Image URLs, natural dimensions, and optional product title/highlights from the active tab are held transiently in memory for previewing and selection, and discarded when switching tabs or closing the panel.
+- **Candidate Image Metadata (in-memory only):** Image URLs and natural dimensions from the active tab are held transiently in memory for previewing and selection, and discarded when switching tabs or closing the panel.
 - **Selected Images for Import:** Transferred directly via same-origin `window.postMessage` to your bound Gleam Star workspace tab. If your workspace is currently logged out or not open, selected files are temporarily cached in local browser IndexedDB (`gs_collector_pending_v1`) so you can resume after signing in; cached batches are deleted immediately upon delivery or dismissal and expire automatically after 24 hours.
 - **Cross-Page Basket:** Stored in `chrome.storage.session` and automatically cleared when the browser closes.
 - **User Preferences & Bound Workspace Origins:** Stored locally in `chrome.storage.local` until you remove them in Settings or uninstall the Extension.
