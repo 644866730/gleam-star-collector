@@ -1,6 +1,6 @@
 {
   "name": "gleam-star-collector",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "Gleam Star browser extension (MV3 Side Panel) for capturing high-resolution reference images into Gleam Star image generation and e-commerce workflows.",

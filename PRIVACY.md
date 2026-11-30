@@ -14,7 +14,7 @@ Gleam Star 电商采图助手（以下简称“本扩展”）非常重视您的
 
 ### 1. 核心隐私原则
 
-- **零账号凭据访问**：本扩展**不申请 `cookies` 权限**，绝不读取、采集、存储或向任何服务器发送您在淘宝、天猫、1688、京东、拼多多、抖音商城、美团、小红书等第三方网站的账号密码、Cookie、支付信息或个人身份信息。
+- 扩展没有读取 Cookie 值、密码或支付信息的权限或功能。读取来源图片时，浏览器可能按该来源网站的规则随请求附带现有登录凭据。对于校验来源的图片服务，请求可能同时带上商品页网址作为 Referer。
 - **仅在用户主动操作时本地运行**：只有在您主动打开右侧 Side Panel 侧边栏、点击扫描/刷新/加载详情、点击导入按钮或右键菜单发送图片时，本扩展才会读取当前标签页中已加载的候选图片。
 - **不收集任何统计或广告数据**：本扩展不包含任何第三方统计 SDK、广告追踪器或行为分析代码，不会将您的浏览历史上传至任何第三方服务器。
 - **纯本地转码与同源投递**：所有图片下载、格式标准化（如 AVIF/动图转静态 PNG/JPG/WebP）、尺寸压缩及超长详情图切屏操作均在您本地浏览器内（OffscreenCanvas）完成，仅投递到您明确打开或绑定的 Gleam Star 工作台标签页。
@@ -23,8 +23,8 @@ Gleam Star 电商采图助手（以下简称“本扩展”）非常重视您的
 
 | 数据类型 | 触发条件 | 处理与存储位置 | 保留期限 |
 |---|---|---|---|
-| 当前网页候选图片链接与尺寸 | 仅当用户打开侧边栏或点击「刷新 / 加载详情」 | 仅在当前标签页与侧边栏内存中临时展示，不上传第三方 | 关闭页面或切换标签页后即丢弃 |
-| 用户勾选导入的图片文件 | 仅当用户主动点击「导入」或右键发送图片 | 在本地转码后通过同源 `window.postMessage` 直接传入您的工作台标签页；若工作台暂未登录或未打开，临时缓存在浏览器本地 IndexedDB（`gs_collector_pending_v1`）以便一键续传 | 续传成功或点击「丢弃」后立即删除；未处理批次 24 小时后自动清理 |
+| 来源页网址、标题、商品信息及候选图片链接和尺寸 | 打开侧边栏、在侧边栏开启时切换页面或主动刷新 | 扩展读取当前页面，向来源网站或图片服务器请求图片预览。标签页信息也用于定位可接收图片的工作台 | 当前扫描结果随页面更新。加入采图篮或发起导入的内容按下列规则处理 |
+| 选中的图片及来源信息 | 点击导入或使用图片右键菜单 | 在本地转换图片后，通过工作台标签页投递文件、来源页网址、标题及可用的商品信息。暂时无法投递时保存在本机 IndexedDB | 续传成功或手动丢弃时删除。待传批次在创建 15 分钟后失效，扩展下次读取该批次或列出待传任务时删除过期记录 |
 | 跨页采图篮 | 仅当用户主动点击「+ 采图篮」 | 浏览器会话存储 `chrome.storage.session` | 关闭浏览器后自动清空，或随时点击「清空篮」删除 |
 | 扩展偏好设置与已绑定工作台域名 | 用户主动修改设置或点击「绑定此站」 | 浏览器本地存储 `chrome.storage.local` | 保留至您手动移除或卸载扩展 |
 
@@ -47,7 +47,7 @@ Gleam Star 电商采图助手（以下简称“本扩展”）非常重视您的
 
 ### 4. 数据共享与披露
 
-本扩展**不会**向任何第三方出售、出租、交换或共享您的任何数据。所选图片仅直接传输到您本人打开并明确绑定的 Gleam Star 工作台页面。
+扩展仅将网页内容和来源网址用于预览、采图及向所选工作台导入。来源网站和图片服务器会收到相应的图片请求。工作台会接收用户导入的文件和来源信息，并按其所在服务的隐私政策处理后续上传或生成。扩展不出售用户数据，不将其用于广告、信用评估或贷款。通过浏览器 API 获取的数据遵守 Chrome 网上应用店的有限使用要求。
 
 ### 5. 您的控制权与数据清除
 
@@ -67,15 +67,15 @@ Gleam Star Collector ("the Extension") respects your privacy and is designed wit
 
 ### 1. Core Privacy Commitments
 
-- **No Access to Third-Party Credentials or Cookies:** The Extension **does not request the `cookies` permission**. It never reads, stores, or transmits passwords, session cookies, payment details, or personal account data from any third-party e-commerce or content website.
+- The Extension has no permission or feature for reading cookie values, passwords or payment information. The browser may attach existing credentials to image requests according to the source site's rules. An image server that validates the referring page may also receive the product page URL as the Referer.
 - **Strictly User-Initiated Processing:** The Extension only scans images on the active page when you explicitly open the Side Panel, trigger a refresh/auto-scroll, click import, or use the image context menu.
 - **No Analytics, Telemetry, or Tracking:** The Extension contains zero third-party analytics SDKs, advertising trackers, or remote code execution. Your browsing history is never logged or transmitted to any external analytics server.
 - **Local Image Normalization & Same-Origin Delivery:** Image downloading, static PNG/JPG/WebP conversion, resizing, and tall detail-image slicing happen entirely locally inside your browser using an MV3 Offscreen Document (`OffscreenCanvas`). Files are delivered only to the Gleam Star workspace tab you explicitly opened or bound.
 
 ### 2. Data Processed Locally & Retention
 
-- **Candidate Image Metadata (in-memory only):** Image URLs and natural dimensions from the active tab are held transiently in memory for previewing and selection, and discarded when switching tabs or closing the panel.
-- **Selected Images for Import:** Transferred directly via same-origin `window.postMessage` to your bound Gleam Star workspace tab. If your workspace is currently logged out or not open, selected files are temporarily cached in local browser IndexedDB (`gs_collector_pending_v1`) so you can resume after signing in; cached batches are deleted immediately upon delivery or dismissal and expire automatically after 24 hours.
+- While the side panel is open, the Extension reads the current page URL, title, available product information, image URLs and dimensions. It requests previews from the source site or image host and uses tab information to locate a receiving workspace. The current scan is refreshed when switching pages. Items added to the basket or imported are handled as described below.
+- When you import selected images or use the image context menu, the Extension converts the files locally and delivers them to the receiving workspace tab together with the source page URL, title and available product information. If delivery is unavailable, the batch is held in local IndexedDB. It is removed on successful delivery or dismissal. A pending batch expires 15 minutes after creation and is removed the next time it is read or pending batches are listed.
 - **Cross-Page Basket:** Stored in `chrome.storage.session` and automatically cleared when the browser closes.
 - **User Preferences & Bound Workspace Origins:** Stored locally in `chrome.storage.local` until you remove them in Settings or uninstall the Extension.
 
@@ -92,7 +92,7 @@ Gleam Star Collector ("the Extension") respects your privacy and is designed wit
 
 ### 4. Limited Use & Third-Party Disclosure
 
-The use of information received from browser APIs strictly adheres to the **Chrome Web Store User Data Policy**, including the **Limited Use** requirements. The Extension does not sell, transfer, or share user data with any third parties, advertisers, or data brokers.
+The Extension uses website content and source URLs to display previews, collect selected images and deliver them to the chosen workspace. The source site or image host receives image requests. The receiving workspace handles subsequent uploads or generation under its own privacy policy. The Extension does not sell user data or use it for advertising, credit assessment or lending. Its use of browser API data follows the Chrome Web Store's Limited Use requirements.
 
 ### 5. User Controls & Contact
 

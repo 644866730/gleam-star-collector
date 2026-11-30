@@ -23,7 +23,7 @@
 - **名称（中文）**：`Gleam Star 电商采图助手`
 - **名称（英文可选）**：`Gleam Star Reference Collector`
 - **简短说明（≤ 132 字符）**：
-  - 中文：`在淘宝、1688、京东、拼多多、抖音商城、美团、小红书等页面提取高清参考图，一键导入 Gleam Star 生图与电商套图工作台。`
+  - 中文摘要由 Chrome 从 [manifest.json](../manifest.json) 的 `description` 读取。商店长说明用操作步骤介绍选图、采图篮和导入，避免罗列平台名。[Chrome 商店关键词规范](https://developer.chrome.com/docs/webstore/troubleshooting/#keyword-stuffing)
   - English: `Capture high-resolution reference images via Chrome Side Panel from major e-commerce pages into your Gleam Star workspace locally.`
 - **类别（Category）**：`Productivity`（效率工具）或 `Workflow & Planning`
 - **主页网址（Homepage URL）**：`https://github.com/644866730/gleam-star-collector`
@@ -75,7 +75,8 @@ Chrome Web Store 对每一项权限都会要求填写英文（或清晰英文+�
 - 说明：所有 JavaScript 均通过 `esbuild` 在构建阶段静态打包进扩展包内，不包含 `eval`、`new Function` 或任何远程脚本加载。
 
 ### 4. Data Usage Certifications（数据使用勾选）
-- 本扩展**不收集任何用户数据到开发者服务器**，所有“数据收集”复选框均**不勾选**；
+- 0.1.1 申报 **网站内容（Website content）** 和 **网络记录（Web history）**。扩展预览页面图片，导入时将所选图片、来源网址、标题及可用的商品信息交给工作台。浏览器本地处理的数据也在 Chrome 的披露范围内。[Chrome 用户数据说明](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq)
+- 0.1.1 商品详情使用[对应版本的公开隐私政策](https://github.com/644866730/gleam-star-collector/blob/63591504130ff06cb54c12355413ac9ee7b7d0c3/PRIVACY.md)。本机待传批次在 15 分钟后失效，扩展在下次读取批次或列出待传任务时删除过期记录。
 - 勾选底部三项合规认证（遵守 Chrome Web Store Limited Use 政策、不出售或转让用户数据、不用于无关用途或信用评估）。
 
 ---

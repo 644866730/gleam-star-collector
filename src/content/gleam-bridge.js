@@ -1,3 +1,4 @@
+import { version as packagedVersion } from "../../manifest.json";
 import {
   EXTENSION_CHANNEL,
   EXTENSION_PROTOCOL_VERSION,
@@ -10,9 +11,9 @@ import {
   if (window.__GS_COLLECTOR_BRIDGE_INITIALIZED__) return;
   window.__GS_COLLECTOR_BRIDGE_INITIALIZED__ = true;
 
-  let extensionVersion = "0.1.0";
+  let extensionVersion;
   try {
-    extensionVersion = chrome.runtime.getManifest()?.version || "0.1.0";
+    extensionVersion = chrome.runtime.getManifest()?.version || packagedVersion;
   } catch {
     return;
   }

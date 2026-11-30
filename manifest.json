@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Gleam Star 电商采图助手",
-  "version": "0.1.0",
-  "description": "使用你自己的浏览器登录态从淘宝、天猫、1688、京东、拼多多、抖音商城、美团、小红书、快手、得物、唯品会等页面提取高清参考图，一键导入到 Gleam Star 普通图片生成与电商套图。",
+  "version": "0.1.2",
+  "description": "在侧边栏挑选商品图，把多个页面的参考图收进采图篮，再一起导入 Gleam Star 工作台。",
   "homepage_url": "https://github.com/644866730/gleam-star-collector",
   "icons": {
     "16": "icons/icon-16.png",
+    "24": "icons/icon-24.png",
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
@@ -14,6 +15,7 @@
     "default_title": "打开 Gleam Star 采图侧边栏",
     "default_icon": {
       "16": "icons/icon-16.png",
+      "24": "icons/icon-24.png",
       "32": "icons/icon-32.png",
       "48": "icons/icon-48.png"
     }
