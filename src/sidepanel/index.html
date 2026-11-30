@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gleam Star 电商采图助手</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div id="app" class="sp-shell">
+      <!-- 1. Compact Header -->
+      <header class="sp-header">
+        <div class="sp-brand">
+          <img src="../icons/icon-32.png" alt="" class="sp-logo" />
+          <span class="sp-title">采图助手</span>
+        </div>
+        <div class="sp-header-right">
+          <button id="btnWorkspacePill" type="button" class="sp-ws-pill" title="点击切换到工作台或配置连接">
+            <span id="wsDot" class="sp-dot"></span>
+            <span id="wsPillText" class="sp-ws-pill-text">检测中…</span>
+          </button>
+          <button id="btnBindCurrent" type="button" class="sp-chip-btn" hidden title="将当前站点绑定为工作台">
+            绑定此站
+          </button>
+          <button id="btnOpenGuide" type="button" class="sp-icon-btn" title="使用说明与快速教程" aria-label="使用说明">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+          </button>
+          <button id="btnOpenSettings" type="button" class="sp-icon-btn" title="设置与工作台管理" aria-label="设置">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 2. Single-row Destination Bar -->
+      <section class="sp-dest-bar" aria-label="导入目标">
+        <span class="sp-dest-label">导入到</span>
+        <select id="targetKindSelect" class="sp-dest-select" aria-label="选择要导入的功能" title="选择图片要导入到的工作台功能">
+          <optgroup label="通用生图">
+            <option value="generate">普通图片生成</option>
+          </optgroup>
+          <optgroup label="电商套图">
+            <option value="replica">爆款图复刻</option>
+            <option value="main">商品主图</option>
+            <option value="detail">商品详情页</option>
+            <option value="non_entity">非实体套图</option>
+            <option value="try_on">服饰穿戴</option>
+          </optgroup>
+        </select>
+        <div id="slotSegGroup" class="sp-seg" role="group" aria-label="导入位置">
+          <button id="btnSlotReference" type="button" class="sp-seg-btn active" data-slot="reference">参考图</button>
+          <button id="btnSlotProduct" type="button" class="sp-seg-btn" data-slot="product">原图</button>
+        </div>
+        <span id="slotSingleBadge" class="sp-slot-single" hidden>生图参考图</span>
+        <span id="quotaPill" class="sp-quota-pill">剩 20</span>
+      </section>
+
+      <!-- First-run Onboarding Tip (dismissible, persisted) -->
+      <section id="firstRunTip" class="sp-tip-strip" hidden>
+        <span class="sp-tip-text">先选上方<strong>导入功能</strong>，再点图勾选即可一键回传</span>
+        <span class="sp-tip-actions">
+          <button id="btnTipOpenGuide" type="button" class="sp-tip-link">教程</button>
+          <button id="btnDismissTip" type="button" class="sp-tip-close" title="不再提示" aria-label="关闭提示">✕</button>
+        </span>
+      </section>
+
+      <!-- Optional Contextual Banners (only shown when needed) -->
+      <section id="pendingBanner" class="sp-banner sp-banner-info" hidden></section>
+      <section id="loginGateNotice" class="sp-banner sp-banner-warn" hidden></section>
+
+      <!-- 3. Clean Tabs + Action Strip -->
+      <section class="sp-controls">
+        <div id="groupTabs" class="sp-tabs" role="tablist"></div>
+        <div class="sp-actions-row">
+          <div class="sp-actions-left">
+            <span id="siteDotBadge" class="sp-site-tag">网页</span>
+            <button id="btnRescan" type="button" class="sp-tool-btn" title="重新扫描当前页面">刷新</button>
+            <button id="btnAutoScroll" type="button" class="sp-tool-btn" title="自动平滑滚屏触发详情图懒加载">加载详情</button>
+          </div>
+          <div class="sp-actions-right">
+            <button id="btnToggleFilter" type="button" class="sp-tool-btn" title="按尺寸、比例与清晰度筛选">
+              筛选<span id="filterActiveDot" class="sp-filter-dot" hidden></span>
+            </button>
+            <button id="btnSelectAllGroup" type="button" class="sp-tool-link">全选</button>
+            <button id="btnClearSelect" type="button" class="sp-tool-link" hidden>清空</button>
+          </div>
+        </div>
+
+        <!-- Collapsible Filter Drawer -->
+        <div id="filterDrawer" class="sp-filter-drawer" hidden>
+          <select id="minDimSelect" class="sp-select-mini" aria-label="最小尺寸">
+            <option value="0">全部尺寸</option>
+            <option value="150">≥ 150px</option>
+            <option value="200" selected>≥ 200px</option>
+            <option value="300">≥ 300px</option>
+            <option value="500">≥ 500px</option>
+            <option value="800">高清 ≥ 800</option>
+          </select>
+          <select id="aspectSelect" class="sp-select-mini" aria-label="画幅比例">
+            <option value="all" selected>全部比例</option>
+            <option value="square">方图</option>
+            <option value="portrait">竖图</option>
+            <option value="landscape">横图</option>
+            <option value="tall">超长图</option>
+          </select>
+          <select id="sortSelect" class="sp-select-mini" aria-label="排序方式">
+            <option value="page" selected>页面顺序</option>
+            <option value="resolution">清晰度高</option>
+          </select>
+          <button id="btnCopyProductMeta" type="button" class="sp-tool-btn" hidden title="复制商品标题与卖点">复制文案</button>
+        </div>
+      </section>
+
+      <!-- 4. Spacious Image Grid -->
+      <main class="sp-main">
+        <div id="emptyState" class="sp-empty" hidden>
+          <p id="emptyTitle" class="sp-empty-title">暂未扫描到图片</p>
+          <p id="emptyHint" class="sp-empty-hint">打开淘宝、1688、京东、拼多多、抖音商城、美团、小红书等页面后点「刷新」，详情图未加载可点「加载详情」。</p>
+        </div>
+        <div id="imageGrid" class="sp-grid" aria-label="候选图片列表"></div>
+      </main>
+
+      <!-- 5. Clean Fixed Footer -->
+      <footer class="sp-footer">
+        <label id="wrapSplitTall" class="sp-tall-tip" hidden>
+          <input id="chkSplitTall" type="checkbox" />
+          <span id="labelSplitTall">自动切分超长详情图</span>
+        </label>
+        <div id="statusLine" class="sp-status-line" role="status" hidden></div>
+        <div id="errorLine" class="sp-error-line" role="alert" hidden></div>
+        <div id="progressWrap" class="sp-progress-wrap" hidden>
+          <div id="progressBar" class="sp-progress-bar"></div>
+        </div>
+        <div class="sp-footer-bar">
+          <button id="btnAddToBasket" type="button" class="sp-btn sp-btn-soft" hidden title="加入跨页采图篮，继续逛其他页面一起导入">
+            + 采图篮
+          </button>
+          <button id="btnRetryFailed" type="button" class="sp-btn sp-btn-soft" hidden>重试失败</button>
+          <button id="btnCancelImport" type="button" class="sp-btn sp-btn-soft" hidden>取消</button>
+          <button id="btnImport" type="button" class="sp-btn sp-btn-primary" disabled>请选择图片</button>
+        </div>
+      </footer>
+
+      <!-- Settings Modal -->
+      <div id="settingsModal" class="sp-modal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+        <div class="sp-modal-card">
+          <div class="sp-modal-head">
+            <h2 id="settingsTitle">设置与工作台</h2>
+            <button id="btnCloseSettings" type="button" class="sp-icon-btn" aria-label="关闭设置">✕</button>
+          </div>
+          <div class="sp-modal-body">
+            <div id="workspacePickerField" class="sp-field" hidden>
+              <label for="workspaceSelect">当前连接的工作台标签页</label>
+              <div class="sp-input-row">
+                <select id="workspaceSelect" class="sp-select-full"></select>
+                <button id="btnFocusWorkspace" type="button" class="sp-btn sp-btn-soft sp-btn-sm">前往</button>
+              </div>
+            </div>
+            <div class="sp-field">
+              <label for="inputWorkspaceUrl">绑定线上 / 代理商工作台网址</label>
+              <div class="sp-input-row">
+                <input id="inputWorkspaceUrl" type="url" placeholder="https://your-domain.com" />
+                <button id="btnAddWorkspaceUrl" type="button" class="sp-btn sp-btn-primary sp-btn-sm">绑定</button>
+              </div>
+            </div>
+            <div class="sp-field">
+              <span class="sp-field-label">已绑定站点</span>
+              <ul id="boundOriginsList" class="sp-origins-list"></ul>
+            </div>
+            <div class="sp-switches">
+              <label class="sp-check-row">
+                <input id="chkPreferHighRes" type="checkbox" checked />
+                <span>优先提取高清原图（失败自动回退）</span>
+              </label>
+              <label class="sp-check-row">
+                <input id="chkAutoSwitch" type="checkbox" checked />
+                <span>导入完成后自动切回工作台</span>
+              </label>
+              <label class="sp-check-row">
+                <input id="chkSyncMeta" type="checkbox" checked />
+                <span>主图 / 详情页空时自动填入商品标题与卖点</span>
+              </label>
+              <label class="sp-check-row">
+                <input id="chkDefaultSplitTall" type="checkbox" />
+                <span>默认自动切分超长详情图（按屏拆图）</span>
+              </label>
+            </div>
+            <p class="sp-help sp-privacy-note">
+              仅在主动点击时本地提取图片，不读取或上传任何第三方账号密码与 Cookie。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Guide Modal -->
+      <div id="guideModal" class="sp-modal" hidden role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+        <div class="sp-modal-card sp-guide-card">
+          <div class="sp-modal-head">
+            <h2 id="guideTitle">快速使用教程</h2>
+            <button id="btnCloseGuide" type="button" class="sp-icon-btn" aria-label="关闭教程">✕</button>
+          </div>
+          <div class="sp-modal-body sp-guide-body">
+            <ol class="sp-guide-steps">
+              <li class="sp-guide-step">
+                <span class="sp-step-num">1</span>
+                <div class="sp-step-content">
+                  <strong>选择要导入的功能</strong>
+                  <p>在顶部「导入到」下拉框中，可选择<b>普通图片生成</b>（作为生图参考图），或选择<b>爆款图复刻 / 商品主图 / 详情页 / 非实体 / 服饰穿戴</b>，并按需切换「参考图 / 商品原图」。</p>
+                </div>
+              </li>
+              <li class="sp-guide-step">
+                <span class="sp-step-num">2</span>
+                <div class="sp-step-content">
+                  <strong>在商品或笔记页勾选图片</strong>
+                  <p>打开淘宝、1688、京东、拼多多、抖音商城、美团、小红书、快手、得物等页面后自动扫图，点击卡片勾选；详情图未加载出时点<b>「加载详情」</b>自动滚屏抓取。</p>
+                </div>
+              </li>
+              <li class="sp-guide-step">
+                <span class="sp-step-num">3</span>
+                <div class="sp-step-content">
+                  <strong>一键导入或跨页汇总</strong>
+                  <p>点底部蓝色按钮即可直接回传到 Gleam Star 工作台。想逛多个页面凑齐素材，先点<b>「+ 采图篮」</b>暂存，最后一次性导入。</p>
+                </div>
+              </li>
+            </ol>
+
+            <div class="sp-guide-tips">
+              <div class="sp-guide-tips-title">实用技巧</div>
+              <ul>
+                <li><b>右键秒传单图</b>：在任意网页图片上右键 →「发送图片到 Gleam Star 参考图」。</li>
+                <li><b>长图自动拆屏</b>：选中超长详情图后，底部可一键勾选「按屏自动切分」。</li>
+                <li><b>自动避开本站</b>：切回 Gleam Star 工作台时自动停止采图，不会误采生成图。</li>
+                <li><b>隐私与安全</b>：所有图片均在本地提取，不读取或上传任何第三方密码与 Cookie。</li>
+              </ul>
+            </div>
+          </div>
+          <div class="sp-guide-foot">
+            <button id="btnGuideGotIt" type="button" class="sp-btn sp-btn-primary sp-btn-sm">知道了，开始采图</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Image Preview Lightbox -->
+      <div id="previewModal" class="sp-modal" hidden role="dialog" aria-modal="true" aria-label="大图预览">
+        <div class="sp-preview-card">
+          <div class="sp-modal-head">
+            <span id="previewMeta" class="sp-preview-meta"></span>
+            <button id="btnClosePreview" type="button" class="sp-icon-btn" aria-label="关闭预览">✕</button>
+          </div>
+          <div class="sp-preview-stage">
+            <img id="previewImg" alt="参考图预览" />
+          </div>
+          <div class="sp-preview-foot">
+            <button id="btnPreviewCopyUrl" type="button" class="sp-btn sp-btn-soft sp-btn-sm">复制链接</button>
+            <button id="btnPreviewToggle" type="button" class="sp-btn sp-btn-primary sp-btn-sm">选择此图</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

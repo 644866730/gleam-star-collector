@@ -1,0 +1,94 @@
+# Chrome Web Store & Edge Add-ons 上架指南
+
+本文档用于帮助你在 **Chrome 网上应用店（Chrome Web Store）** 和 **Microsoft Edge 加载项商店** 顺利提交并通过审核，包含打包命令、隐私政策链接、权限理由填写模板与审核避坑清单。
+
+---
+
+## 一、上架前准备与打包
+
+1. **确认版本号**：更新 `manifest.json` 和 `package.json` 中的 `version`（如 `0.1.0` → `0.1.1`），保持两者一致。
+2. **如希望预置正式主站域名**（让线上用户安装后无需手动点「绑定此站」），打包时传入环境变量：
+   ```bash
+   EXTENSION_SITE_ORIGINS="https://your-production-domain.com/*" npm run build:zip
+   ```
+   若面向多域名/代理商通用分发，可直接执行：
+   ```bash
+   npm test
+   npm run build:zip
+   ```
+3. **上传产物**：`dist-package/gleam-star-collector-v<version>.zip`。
+   > 注意：务必上传 `build:zip` 生成的压缩包（根目录直接包含 `manifest.json`），不要直接压缩整个仓库目录。
+
+---
+
+## 二、商店基础信息模板（Store Listing）
+
+### 1. 扩展名称与简介
+- **名称（中文）**：`Gleam Star 电商采图助手`
+- **名称（英文可选）**：`Gleam Star Reference Collector`
+- **简短说明（≤ 132 字符）**：
+  - 中文：`在淘宝、1688、京东、拼多多、抖音商城、美团、小红书等页面提取高清参考图，一键导入 Gleam Star 生图与电商套图工作台。`
+  - English: `Capture high-resolution reference images via Chrome Side Panel from major e-commerce pages into your Gleam Star workspace locally.`
+- **类别（Category）**：`Productivity`（效率工具）或 `Workflow & Planning`
+- **主页网址（Homepage URL）**：`https://github.com/644866730/gleam-star-collector`
+- **支持网址（Support URL）**：`https://github.com/644866730/gleam-star-collector/issues`
+- **隐私权政策网址（Privacy Policy URL）**：
+  - 直接可用链接：`https://github.com/644866730/gleam-star-collector/blob/main/PRIVACY.md`
+  - （可选更友好形式：在 GitHub 仓库 `Settings -> Pages` 开启 `main` 分支根目录部署后，可使用 `https://644866730.github.io/gleam-star-collector/PRIVACY`）
+
+### 2. 商店视觉素材规格清单
+| 素材 | 尺寸要求 | 状态 / 建议 |
+|---|---|---|
+| 商店图标（Store Icon） | `128 × 128` PNG | 已就绪：`icons/icon-128.png` |
+| 展示截图（Screenshots） | `1280 × 800` 或 `640 × 400` PNG/JPG（1~5 张） | 建议截 3 张：① 商品页 + 右侧 Side Panel 选图；② 导入到「普通图片生成 / 爆款图复刻」效果；③ 跨页采图篮 / 快速教程弹窗 |
+| 小型宣传图（Small Promo Tile） | `440 × 280` PNG/JPG | 推荐上传，提高商店展示效果 |
+
+---
+
+## 三、隐私实践（Privacy Practices）审核填表模板
+
+Chrome Web Store 对每一项权限都会要求填写英文（或清晰英文+中文）用途说明。可直接复制以下模板填写：
+
+### 1. Single Purpose Description（单用途说明）
+> **English (Recommended):**  
+> Gleam Star Collector helps users preview, filter, normalize locally, and import reference images from e-commerce or web pages into their Gleam Star AI image generation and e-commerce design workspace via Chrome's native Side Panel.
+
+### 2. Permission Justifications（权限用途逐项说明）
+
+- **`activeTab`**  
+  Used to read the active tab's URL/title and inject the read-only image scanner only when the user opens the Side Panel or triggers a scan/import action.
+- **`scripting`**  
+  Used to inject the on-demand image extraction script (`content/extractor.js`) into the user's active tab and dynamically register the same-origin receiver bridge (`content/gleam-bridge.js`) on custom Gleam Star workspace domains explicitly bound by the user.
+- **`sidePanel`**  
+  Displays the extension's main image-picking interface inside Chrome's native right-hand Side Panel so users can browse product pages without obstruction.
+- **`tabs`**  
+  Used to detect open Gleam Star workspace tabs for direct local file delivery, optionally focus the workspace tab after import, and update the Side Panel when the user switches tabs. No browsing history is logged or sent externally.
+- **`storage`**  
+  Stores user preferences (high-res preference, auto-switch, long-image slicing, dismissed onboarding tip, bound workspace origins) in `chrome.storage.local` and the temporary cross-page capture basket in `chrome.storage.session`.
+- **`contextMenus`**  
+  Adds a right-click context menu item on images so users can send a single image directly to a selected Gleam Star workflow slot.
+- **`offscreen`**  
+  Uses a Manifest V3 Offscreen Document (`OffscreenCanvas`) to convert downloaded images (such as AVIF or animated formats) into static PNG/JPG/WebP and optionally slice ultra-tall product detail images locally on the user's device.
+- **`declarativeNetRequestWithHostAccess`**  
+  Temporarily attaches session-scoped `Referer` headers (`tabIds: [-1]`) strictly while downloading user-selected images from e-commerce CDNs that enforce hotlink protection; rules are removed immediately after the download completes.
+- **`host_permissions` / `optional_host_permissions`**  
+  Pre-configured host permissions cover major e-commerce websites and their image CDNs so users can fetch high-resolution reference images without repetitive prompts. Optional host permissions allow users to capture images from independent websites or bind their own custom Gleam Star workspace domain only upon explicit user consent.
+
+### 3. Remote Code（远程代码声明）
+- 选择：**`No, I am not using remote code`**
+- 说明：所有 JavaScript 均通过 `esbuild` 在构建阶段静态打包进扩展包内，不包含 `eval`、`new Function` 或任何远程脚本加载。
+
+### 4. Data Usage Certifications（数据使用勾选）
+- 本扩展**不收集任何用户数据到开发者服务器**，所有“数据收集”复选框均**不勾选**；
+- 勾选底部三项合规认证（遵守 Chrome Web Store Limited Use 政策、不出售或转让用户数据、不用于无关用途或信用评估）。
+
+---
+
+## 四、审核常见避坑提示
+
+1. **避免提交含 `http://localhost/*` 引起审核员疑惑？**
+   - `manifest.json` 保留 `http://localhost/*` 和 `http://127.0.0.1/*` 方便本地开发者联调，Chrome Web Store 允许该声明；如果你只想面向线上正式站上架，也可以在发布分支或打包前确认说明“支持自托管本地与线上 Gleam Star 工作台”。
+2. **给审核员提供清晰演示说明（Reviewer Notes）**：
+   - 在审核备注里附上一段简短操作步骤：打开任意含图片的网页（例如电商商品页或公开图片页）→ 点击扩展图标打开右侧 Side Panel → 勾选图片 → 展示本地提取与「快速使用教程」弹窗，无需第三方付费账号也能验证基本功能。
+3. **版本升级注意同步协议**：
+   - 本扩展与 Gleam Star 主站通过 `EXTENSION_PROTOCOL_VERSION` 通信；如主站与扩展同时升级协议，请先确认主站前端已同步上线并更新主仓库的 submodule 提交指针。

@@ -1,0 +1,13 @@
+# Build outputs & store packages
+dist/
+dist-package/
+
+# Dependencies & caches
+node_modules/
+.npm-cache/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log
+.tmp/

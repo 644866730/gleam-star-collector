@@ -1,0 +1,107 @@
+{
+  "manifest_version": 3,
+  "name": "Gleam Star 电商采图助手",
+  "version": "0.1.0",
+  "description": "使用你自己的浏览器登录态从淘宝、天猫、1688、京东、拼多多、抖音商城、美团、小红书、快手、得物、唯品会等页面提取高清参考图，一键导入到 Gleam Star 普通图片生成与电商套图。",
+  "homepage_url": "https://github.com/644866730/gleam-star-collector",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "打开 Gleam Star 采图侧边栏",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel/index.html"
+  },
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "tabs",
+    "storage",
+    "contextMenus",
+    "offscreen",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "https://*.taobao.com/*",
+    "https://*.tmall.com/*",
+    "https://*.tmall.hk/*",
+    "https://*.1688.com/*",
+    "https://*.goofish.com/*",
+    "https://*.alicdn.com/*",
+    "https://*.tbcdn.cn/*",
+    "https://*.jd.com/*",
+    "https://*.jd.hk/*",
+    "https://*.360buyimg.com/*",
+    "https://*.pinduoduo.com/*",
+    "https://*.yangkeduo.com/*",
+    "https://*.pddpic.com/*",
+    "https://*.douyin.com/*",
+    "https://*.iesdouyin.com/*",
+    "https://*.jinritemai.com/*",
+    "https://*.ecombdimg.com/*",
+    "https://*.douyinpic.com/*",
+    "https://*.byteimg.com/*",
+    "https://*.pstatp.com/*",
+    "https://*.meituan.com/*",
+    "https://*.meituan.net/*",
+    "https://*.dianping.com/*",
+    "https://*.dpfile.com/*",
+    "https://*.sankuai.com/*",
+    "https://*.xiaohongshu.com/*",
+    "https://*.xhscdn.com/*",
+    "https://*.kuaishou.com/*",
+    "https://*.kwaixiaodian.com/*",
+    "https://*.kwaishop.com/*",
+    "https://*.kwimgs.com/*",
+    "https://*.kwaicdn.com/*",
+    "https://*.yximgs.com/*",
+    "https://*.dewu.com/*",
+    "https://*.poizon.com/*",
+    "https://*.vip.com/*",
+    "https://*.vipstatic.com/*",
+    "https://*.vpimg1.com/*",
+    "https://*.vpimg2.com/*",
+    "https://*.vpimg3.com/*",
+    "https://*.vpimg4.com/*",
+    "https://*.suning.com/*",
+    "https://*.suning.cn/*",
+    "https://*.weidian.com/*",
+    "https://*.geilicdn.com/*",
+    "https://*.youzan.com/*",
+    "https://*.yzcdn.cn/*",
+    "https://*.ele.me/*",
+    "https://*.elemecdn.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "content/gleam-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
