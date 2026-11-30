@@ -1,6 +1,8 @@
 export const EXTENSION_PROTOCOL_VERSION = 3;
 export const EXTENSION_CHANNEL = "gleam-star-commerce-collector";
 export const WORKSPACE_MARKER_ATTR = "data-gleam-star-collector";
+export const DEFAULT_PRIMARY_WORKSPACE_URL = "https://gleamstar.online";
+export const BUILTIN_WORKSPACE_ROOT_DOMAINS = Object.freeze(["gleamstar.online"]);
 export const MAX_IMAGE_PIXELS = 24_000_000;
 export const MAX_SINGLE_IMAGE_BYTES = 10 * 1024 * 1024;
 export const TARGET_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -186,6 +188,57 @@ export function normalizeOrigin(urlOrOrigin) {
 export function originToMatchPattern(origin) {
   const clean = normalizeOrigin(origin);
   return clean ? `${clean}/*` : "";
+}
+
+export function isOwnGleamStarHost(urlOrOrigin) {
+  if (typeof urlOrOrigin !== "string") return false;
+  try {
+    const parsed = new URL(urlOrOrigin.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return BUILTIN_WORKSPACE_ROOT_DOMAINS.some((root) => host === root || host.endsWith(`.${root}`));
+  } catch {
+    return false;
+  }
+}
+
+export function isAdminConsoleHost(urlOrOrigin) {
+  if (typeof urlOrOrigin !== "string") return false;
+  try {
+    const parsed = new URL(urlOrOrigin.trim());
+    const host = parsed.hostname.toLowerCase();
+    return BUILTIN_WORKSPACE_ROOT_DOMAINS.some((root) => {
+      if (!host.endsWith(`.${root}`)) return false;
+      const prefix = host.slice(0, -(root.length + 1));
+      return prefix === "admin" || prefix.startsWith("admin-");
+    });
+  } catch {
+    return false;
+  }
+}
+
+export function isBuiltinWorkspaceOrigin(urlOrOrigin) {
+  if (typeof urlOrOrigin !== "string") return false;
+  try {
+    const parsed = new URL(urlOrOrigin.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) {
+      return true;
+    }
+    if (parsed.protocol === "https:" && isOwnGleamStarHost(parsed.origin) && !isAdminConsoleHost(parsed.origin)) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function isWorkspaceOriginAllowed(urlOrOrigin, customOrigins = []) {
+  const origin = normalizeOrigin(urlOrOrigin);
+  if (!origin) return false;
+  if (isBuiltinWorkspaceOrigin(origin)) return true;
+  return Array.isArray(customOrigins) && customOrigins.includes(origin);
 }
 
 export function collectOriginPatternsFromUrls(urls) {

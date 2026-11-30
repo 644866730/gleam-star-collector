@@ -43,7 +43,7 @@ Gleam Star 电商采图助手（以下简称“本扩展”）非常重视您的
 | `contextMenus` | 为网页图片添加右键菜单「发送图片到 Gleam Star 参考图」，实现单图秒传。 |
 | `offscreen` | 使用 Chrome Manifest V3 Offscreen Document 在后台本地完成图片解码、AVIF/WebP 标准化转码与超长详情图按屏切分。 |
 | `declarativeNetRequestWithHostAccess` | 仅在用户主动导入或加载受限预览图期间，为目标图片 CDN 添加临时会话级 `Referer` 请求头（`tabIds: [-1]`），导入结束后立即移除规则，以兼容电商图片防盗链机制。 |
-| `host_permissions` | 覆盖常用国内电商及图片 CDN 域名和本地开发地址，避免您在常用平台采图时被反复弹窗询问授权。 |
+| `host_permissions` | 覆盖常用国内电商及图片 CDN 域名、Gleam Star 主站/测试站/代理分站（`https://gleamstar.online` 与 `https://*.gleamstar.online`）及本地开发地址，实现工作台开箱自动连接并避免采图时反复弹窗询问授权。 |
 | `optional_host_permissions` | 当您在未预置的独立站采图，或需要绑定您自己的线上/代理商 Gleam Star 工作台域名时，仅在您明确点击授权后临时/按需申请对应站点的主机权限。 |
 
 ### 4. 数据共享与披露

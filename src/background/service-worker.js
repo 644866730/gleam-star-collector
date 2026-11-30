@@ -1,10 +1,14 @@
 import {
   COMMERCE_TARGETS,
   COMMERCE_TARGET_ORDER,
+  DEFAULT_PRIMARY_WORKSPACE_URL,
   EXTENSION_PROTOCOL_VERSION,
   MSG,
   extensionForMime,
+  isBuiltinWorkspaceOrigin,
   isHttpUrl,
+  isOwnGleamStarHost,
+  isWorkspaceOriginAllowed,
   normalizeOrigin,
   normalizeTargetKind,
   normalizeTargetSlot,
@@ -26,8 +30,8 @@ const DNR_REFERER_RULE_BASE = 71000;
 const OFFSCREEN_URL = "offscreen/offscreen.html";
 
 const DEFAULT_SETTINGS = Object.freeze({
-  workspaceOrigins: ["http://localhost", "http://127.0.0.1", "http://127.0.0.1:8000", "http://localhost:8000", "http://127.0.0.1:5173", "http://localhost:5173"],
-  defaultWorkspaceUrl: "",
+  workspaceOrigins: [],
+  defaultWorkspaceUrl: DEFAULT_PRIMARY_WORKSPACE_URL,
   preferHighRes: true,
   autoSwitchToWorkspace: true,
   splitTallImages: false,
@@ -76,13 +80,19 @@ async function getSettings() {
   const stored = await chrome.storage.local.get(SETTINGS_KEY);
   const raw = stored?.[SETTINGS_KEY] || {};
   const origins = Array.isArray(raw.workspaceOrigins)
-    ? Array.from(new Set(raw.workspaceOrigins.map(normalizeOrigin).filter(Boolean)))
-    : [...DEFAULT_SETTINGS.workspaceOrigins];
+    ? Array.from(
+        new Set(
+          raw.workspaceOrigins
+            .map(normalizeOrigin)
+            .filter((origin) => Boolean(origin) && !isBuiltinWorkspaceOrigin(origin)),
+        ),
+      )
+    : [];
   return {
     ...DEFAULT_SETTINGS,
     ...raw,
     workspaceOrigins: origins,
-    defaultWorkspaceUrl: String(raw.defaultWorkspaceUrl || ""),
+    defaultWorkspaceUrl: String(raw.defaultWorkspaceUrl || DEFAULT_PRIMARY_WORKSPACE_URL),
   };
 }
 
@@ -92,7 +102,13 @@ async function saveSettings(patch) {
     ...current,
     ...patch,
     workspaceOrigins: Array.isArray(patch.workspaceOrigins)
-      ? Array.from(new Set(patch.workspaceOrigins.map(normalizeOrigin).filter(Boolean)))
+      ? Array.from(
+          new Set(
+            patch.workspaceOrigins
+              .map(normalizeOrigin)
+              .filter((origin) => Boolean(origin) && !isBuiltinWorkspaceOrigin(origin)),
+          ),
+        )
       : current.workspaceOrigins,
   };
   await chrome.storage.local.set({ [SETTINGS_KEY]: next });
@@ -101,7 +117,14 @@ async function saveSettings(patch) {
 }
 
 async function syncDynamicBridgeScripts(origins) {
-  const matches = Array.from(new Set((origins || []).map(originToMatchPattern).filter(Boolean)));
+  const matches = Array.from(
+    new Set(
+      (origins || [])
+        .filter((origin) => !isBuiltinWorkspaceOrigin(origin))
+        .map(originToMatchPattern)
+        .filter(Boolean),
+    ),
+  );
   try {
     await chrome.scripting.unregisterContentScripts({ ids: [DYNAMIC_BRIDGE_SCRIPT_ID] });
   } catch {
@@ -269,8 +292,8 @@ async function probeWorkspaceTab(tab, knownOrigins = []) {
     response = await queryTab();
   } catch {
     // After an extension reload, existing workspace tabs lose their old content script.
-    // Re-inject gleam-bridge automatically for known workspace origins so users don't need to refresh.
-    if (origin && knownOrigins.includes(origin)) {
+    // Re-inject gleam-bridge automatically for built-in and bound workspace origins so users don't need to refresh.
+    if (origin && isWorkspaceOriginAllowed(origin, knownOrigins)) {
       try {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
@@ -699,8 +722,9 @@ async function isOwnWorkspaceTab(tab) {
   if (workspaceTabs.has(tab.id)) return true;
   const origin = normalizeOrigin(tab.url);
   if (!origin) return false;
+  if (isOwnGleamStarHost(origin)) return true;
   const settings = await getSettings();
-  if ((settings.workspaceOrigins || []).includes(origin)) return true;
+  if (isWorkspaceOriginAllowed(origin, settings.workspaceOrigins)) return true;
   return false;
 }
 
@@ -859,7 +883,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       getSettings().then(async (settings) => {
         const patch = {};
         if (!settings.defaultWorkspaceUrl) patch.defaultWorkspaceUrl = origin;
-        if (!settings.workspaceOrigins.includes(origin)) {
+        if (!isBuiltinWorkspaceOrigin(origin) && !settings.workspaceOrigins.includes(origin)) {
           patch.workspaceOrigins = [...settings.workspaceOrigins, origin];
         }
         if (Object.keys(patch).length) await saveSettings(patch);
@@ -1009,7 +1033,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (!origin) return { ok: false, error: "请输入有效的 http(s) 工作台地址。" };
 
       const settings = await getSettings();
-      const nextOrigins = Array.from(new Set([...settings.workspaceOrigins, origin]));
+      const nextOrigins = isBuiltinWorkspaceOrigin(origin)
+        ? settings.workspaceOrigins
+        : Array.from(new Set([...settings.workspaceOrigins, origin]));
       const nextSettings = await saveSettings({
         workspaceOrigins: nextOrigins,
         defaultWorkspaceUrl: origin,
@@ -1039,7 +1065,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const origin = normalizeOrigin(message.payload?.origin || "");
       const settings = await getSettings();
       const nextOrigins = settings.workspaceOrigins.filter((item) => item !== origin);
-      const nextDefault = settings.defaultWorkspaceUrl === origin ? (nextOrigins[0] || "") : settings.defaultWorkspaceUrl;
+      const nextDefault = settings.defaultWorkspaceUrl === origin
+        ? (nextOrigins[0] || DEFAULT_PRIMARY_WORKSPACE_URL)
+        : settings.defaultWorkspaceUrl;
       const nextSettings = await saveSettings({
         workspaceOrigins: nextOrigins,
         defaultWorkspaceUrl: nextDefault,

@@ -4,6 +4,8 @@ import {
   classifyAspectBucket,
   collectOriginPatternsFromUrls,
   isHttpUrl,
+  isOwnGleamStarHost,
+  isWorkspaceOriginAllowed,
   normalizeOrigin,
   normalizeTargetKind,
   normalizeTargetSlot,
@@ -287,7 +289,10 @@ function renderHeader() {
   const ws = currentWorkspace();
   const activeUrl = state.activeTab?.url || "";
   const activeOrigin = normalizeOrigin(activeUrl);
-  const alreadyBound = Boolean(activeOrigin && state.settings?.workspaceOrigins?.includes(activeOrigin));
+  const alreadyBound = Boolean(
+    activeOrigin &&
+      (isWorkspaceOriginAllowed(activeOrigin, state.settings?.workspaceOrigins) || isOwnGleamStarHost(activeOrigin)),
+  );
 
   if (ws && ws.state?.authenticated) {
     els.btnWorkspacePill.className = "sp-ws-pill connected";
@@ -823,13 +828,14 @@ function renderSettingsModal() {
   }
 
   els.boundOriginsList.innerHTML = "";
+  const builtinLi = document.createElement("li");
+  builtinLi.innerHTML = `
+    <span class="sp-origin-text" title="https://gleamstar.online、https://test.gleamstar.online 及所有 *.gleamstar.online 代理分站">gleamstar.online（主站 / 测试站 / 所有代理站）</span>
+    <span class="sp-origin-badge">自动</span>
+  `;
+  els.boundOriginsList.appendChild(builtinLi);
+
   const origins = settings.workspaceOrigins || [];
-  if (!origins.length) {
-    const li = document.createElement("li");
-    li.textContent = "暂无已绑定站点";
-    els.boundOriginsList.appendChild(li);
-    return;
-  }
   for (const origin of origins) {
     const li = document.createElement("li");
     const isDefault = normalizeOrigin(settings.defaultWorkspaceUrl || "") === origin;

@@ -3,6 +3,7 @@ import {
   EXTENSION_PROTOCOL_VERSION,
   MSG,
   WORKSPACE_MARKER_ATTR,
+  isAdminConsoleHost,
 } from "../shared/protocol.js";
 
 (function bootstrapGleamBridge() {
@@ -38,6 +39,7 @@ import {
   }
 
   function isGleamWorkspacePage() {
+    if (isAdminConsoleHost(window.location.origin)) return false;
     if (document.documentElement?.getAttribute(WORKSPACE_MARKER_ATTR) === "1") return true;
     if (document.querySelector("meta[name='csrf-token']") && document.getElementById("app")) return true;
     return false;

@@ -72,7 +72,7 @@ Chrome Web Store 对每一项权限都会要求填写英文（或清晰英文+�
 - **`declarativeNetRequestWithHostAccess`**  
   Temporarily attaches session-scoped `Referer` headers (`tabIds: [-1]`) strictly while downloading user-selected images from e-commerce CDNs that enforce hotlink protection; rules are removed immediately after the download completes.
 - **`host_permissions` / `optional_host_permissions`**  
-  Pre-configured host permissions cover major e-commerce websites and their image CDNs so users can fetch high-resolution reference images without repetitive prompts. Optional host permissions allow users to capture images from independent websites or bind their own custom Gleam Star workspace domain only upon explicit user consent.
+  Pre-configured host permissions cover major e-commerce websites/CDNs and official Gleam Star workspace domains (`https://gleamstar.online/*` and `https://*.gleamstar.online/*` including test and partner agent subdomains) so users get zero-config workspace delivery and seamless image fetching without repetitive prompts. Optional host permissions allow users to capture images from independent websites or bind another custom workspace domain only upon explicit user consent.
 
 ### 3. Remote Code（远程代码声明）
 - 选择：**`No, I am not using remote code`**

@@ -85,6 +85,8 @@
     "https://*.yzcdn.cn/*",
     "https://*.ele.me/*",
     "https://*.elemecdn.com/*",
+    "https://gleamstar.online/*",
+    "https://*.gleamstar.online/*",
     "http://127.0.0.1/*",
     "http://localhost/*"
   ],
@@ -95,6 +97,8 @@
   "content_scripts": [
     {
       "matches": [
+        "https://gleamstar.online/*",
+        "https://*.gleamstar.online/*",
         "http://127.0.0.1/*",
         "http://localhost/*"
       ],
