@@ -1,7 +1,6 @@
 import {
   COMMERCE_TARGETS,
   COMMERCE_TARGET_ORDER,
-  DEFAULT_PRIMARY_WORKSPACE_URL,
   EXTENSION_PROTOCOL_VERSION,
   MSG,
   extensionForMime,
@@ -31,7 +30,7 @@ const OFFSCREEN_URL = "offscreen/offscreen.html";
 
 const DEFAULT_SETTINGS = Object.freeze({
   workspaceOrigins: [],
-  defaultWorkspaceUrl: DEFAULT_PRIMARY_WORKSPACE_URL,
+  defaultWorkspaceUrl: "",
   preferHighRes: true,
   autoSwitchToWorkspace: true,
   splitTallImages: false,
@@ -92,7 +91,7 @@ async function getSettings() {
     ...DEFAULT_SETTINGS,
     ...raw,
     workspaceOrigins: origins,
-    defaultWorkspaceUrl: String(raw.defaultWorkspaceUrl || DEFAULT_PRIMARY_WORKSPACE_URL),
+    defaultWorkspaceUrl: String(raw.defaultWorkspaceUrl || ""),
   };
 }
 
@@ -308,11 +307,13 @@ async function probeWorkspaceTab(tab, knownOrigins = []) {
   }
 
   if (response?.isWorkspace) {
+    const bridgeReady = Boolean(response.bridgeReady || response.state);
     const record = {
       tabId: tab.id,
       origin,
       url: tab.url,
       title: tab.title || "",
+      bridgeReady,
       state: response.state || null,
       updatedAt: Date.now(),
     };
@@ -339,6 +340,9 @@ async function discoverWorkspaceTabs() {
     const aAuth = a.state?.authenticated ? 1 : 0;
     const bAuth = b.state?.authenticated ? 1 : 0;
     if (aAuth !== bAuth) return bAuth - aAuth;
+    const aBridge = a.bridgeReady ? 1 : 0;
+    const bBridge = b.bridgeReady ? 1 : 0;
+    if (aBridge !== bBridge) return bBridge - aBridge;
     return (b.updatedAt || 0) - (a.updatedAt || 0);
   });
 }
@@ -626,6 +630,9 @@ async function runImportBatch(request) {
 
     if (targetTab && !targetTab.state?.authenticated) {
       await chrome.tabs.update(targetTab.tabId, { active: true }).catch(() => {});
+      const waitMsg = targetTab.bridgeReady === false
+        ? `已提取并暂存 ${readyFiles.length} 张图片。工作台页面尚未就绪，请刷新工作台（或确认站点已更新支持采图助手）后再点击「继续导入」。`
+        : `已提取并暂存 ${readyFiles.length} 张图片。请先在工作台登录，登录后点击「继续导入」。`;
       return {
         ok: true,
         queued: true,
@@ -633,7 +640,7 @@ async function runImportBatch(request) {
         savedCount: readyFiles.length,
         failedItems,
         stats: { ...stats, totalFiles: readyFiles.length },
-        message: `已提取并暂存 ${readyFiles.length} 张图片。请先在工作台登录，登录后点击「继续导入」。`,
+        message: waitMsg,
       };
     }
 
@@ -684,7 +691,12 @@ async function tryResumePendingTransfer(transferId, targetTabId = null) {
     }
     if (!targetTab.state?.authenticated) {
       await chrome.tabs.update(targetTab.tabId, { active: true }).catch(() => {});
-      return { ok: false, error: "请先在工作台完成登录，再点击继续导入。" };
+      return {
+        ok: false,
+        error: targetTab.bridgeReady === false
+          ? "工作台页面尚未就绪，请刷新工作台（或确认站点已更新支持采图助手）后再点击继续导入。"
+          : "请先在工作台完成登录，再点击继续导入。",
+      };
     }
     const ack = await deliverFilesToTab(
       targetTab.tabId,
@@ -877,6 +889,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         origin,
         url: message.payload?.url || sender.tab?.url || origin,
         title: sender.tab?.title || "",
+        bridgeReady: true,
         state: nextState,
         updatedAt: Date.now(),
       });
@@ -1066,7 +1079,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const settings = await getSettings();
       const nextOrigins = settings.workspaceOrigins.filter((item) => item !== origin);
       const nextDefault = settings.defaultWorkspaceUrl === origin
-        ? (nextOrigins[0] || DEFAULT_PRIMARY_WORKSPACE_URL)
+        ? (nextOrigins[0] || "")
         : settings.defaultWorkspaceUrl;
       const nextSettings = await saveSettings({
         workspaceOrigins: nextOrigins,

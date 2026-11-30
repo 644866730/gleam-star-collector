@@ -57,12 +57,8 @@
 ## 四、使用教程
 
 ### 1. 自动连接工作台（开箱即用）
-- **主站、测试站与所有代理分站均已内置自动绑定**，安装后打开即可自动识别连接，无需手动配置：
-  - 主站：`https://gleamstar.online`
-  - 测试站：`https://test.gleamstar.online`
-  - 全部代理分站：`https://*.gleamstar.online`（含 `*.agents.gleamstar.online`、`*.agents-test.gleamstar.online` 等各级代理子域名）
-  - 本地开发：`http://localhost` / `http://127.0.0.1`
-- 如未来需要连接其他独立自定义域名：打开对应工作台页面 → 点扩展图标 → 点顶栏 **「绑定此站」**（或在右上角 `⚙` 设置中输入网址点「绑定」）即可永久连接。
+- 打开任意受支持的工作台页面后，扩展会自动识别并建立连接，无需手动配置。
+- 如需连接其他自定义域名工作台：打开对应工作台页面 → 点扩展图标 → 点顶栏 **「绑定此站」**（或在右上角 `⚙` 设置中输入网址点「绑定」）即可永久连接。
 
 ### 2. 三步完成采图与导入
 1. **选择导入目标**：在侧边栏顶部 **「导入到」** 选择目标功能（如 **普通图片生成** 或 **爆款图复刻 / 商品主图 / 详情页 / 非实体 / 服饰穿戴**），电商模式下按需切换「参考图 / 商品原图」。
@@ -78,7 +74,7 @@
 
 ## 五、本地开发、测试与打包上架
 
-本仓库既可以**独立克隆运行**，也可以作为主站仓库的 **Git Submodule** 协同开发。
+本仓库既可以**独立克隆运行**，也可以作为工作台仓库的 **Git Submodule** 协同开发。
 
 ```bash
 # 安装构建依赖（仅 esbuild）
@@ -94,10 +90,10 @@ npm run build
 npm run build:zip
 ```
 
-如需在打包时预置正式主站或代理商域名（多个域名用英文逗号分隔，支持通配子域名）：
+如需在打包时额外预置自定义工作台域名（多个域名用英文逗号分隔，支持通配子域名）：
 
 ```bash
-EXTENSION_SITE_ORIGINS="https://your-site.com/*,https://*.your-agent-domain.com/*" npm run build:zip
+EXTENSION_SITE_ORIGINS="https://your-site.com/*,https://*.your-domain.com/*" npm run build:zip
 ```
 
 构建产物位于：

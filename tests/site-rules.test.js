@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import {
   COMMERCE_TARGETS,
   COMMERCE_TARGET_ORDER,
-  DEFAULT_PRIMARY_WORKSPACE_URL,
   classifyAspectBucket,
   collectOriginPatternsFromUrls,
   extensionForMime,
@@ -253,25 +252,22 @@ test("manifest enforces privacy boundary (no cookies permission) and side_panel 
   assert.ok(manifest.content_scripts[0].matches.includes("https://*.gleamstar.online/*"));
 });
 
-test("builtin workspace origin auto-binding covers main site, test site, all agent subdomains, and excludes admin/spoofed hosts", () => {
-  assert.equal(DEFAULT_PRIMARY_WORKSPACE_URL, "https://gleamstar.online");
-
-  // Auto-bound production, test, formal/test agent subdomains, and local dev
+test("builtin workspace origin auto-binding covers root/subdomains and excludes admin/spoofed hosts", () => {
+  // Auto-bound root, single-level, multi-level subdomains, and local dev
   assert.equal(isBuiltinWorkspaceOrigin("https://gleamstar.online"), true);
-  assert.equal(isBuiltinWorkspaceOrigin("https://test.gleamstar.online"), true);
-  assert.equal(isBuiltinWorkspaceOrigin("https://shop1.agents.gleamstar.online"), true);
-  assert.equal(isBuiltinWorkspaceOrigin("https://demo.agents-test.gleamstar.online"), true);
-  assert.equal(isBuiltinWorkspaceOrigin("https://a1b2c3d4e5f6a.agents.gleamstar.online/projects/1"), true);
+  assert.equal(isBuiltinWorkspaceOrigin("https://sub.gleamstar.online"), true);
+  assert.equal(isBuiltinWorkspaceOrigin("https://s1.group.gleamstar.online"), true);
+  assert.equal(isBuiltinWorkspaceOrigin("https://a1b2c3d4e5f6a.sub.gleamstar.online/projects/1"), true);
   assert.equal(isBuiltinWorkspaceOrigin("http://localhost:8000"), true);
   assert.equal(isBuiltinWorkspaceOrigin("http://127.0.0.1"), true);
 
   // Admin consoles are own hosts (never scanned) but NOT creative workspace import targets
   assert.equal(isAdminConsoleHost("https://admin.gleamstar.online"), true);
-  assert.equal(isAdminConsoleHost("https://admin-test.gleamstar.online"), true);
+  assert.equal(isAdminConsoleHost("https://admin-beta.gleamstar.online"), true);
   assert.equal(isBuiltinWorkspaceOrigin("https://admin.gleamstar.online"), false);
-  assert.equal(isBuiltinWorkspaceOrigin("https://admin-test.gleamstar.online"), false);
+  assert.equal(isBuiltinWorkspaceOrigin("https://admin-beta.gleamstar.online"), false);
   assert.equal(isOwnGleamStarHost("https://admin.gleamstar.online"), true);
-  assert.equal(isOwnGleamStarHost("https://shop1.agents.gleamstar.online"), true);
+  assert.equal(isOwnGleamStarHost("https://s1.group.gleamstar.online"), true);
 
   // Spoofed/unrelated domains must never match
   assert.equal(isBuiltinWorkspaceOrigin("https://evil-gleamstar.online"), false);
@@ -280,7 +276,12 @@ test("builtin workspace origin auto-binding covers main site, test site, all age
   assert.equal(isOwnGleamStarHost("https://evil-gleamstar.online"), false);
 
   // Custom manually-bound domains continue to work alongside builtin sites
-  assert.equal(isWorkspaceOriginAllowed("https://shop1.agents.gleamstar.online", []), true);
+  assert.equal(isWorkspaceOriginAllowed("https://s1.group.gleamstar.online", []), true);
   assert.equal(isWorkspaceOriginAllowed("https://custom.example.com", ["https://custom.example.com"]), true);
   assert.equal(isWorkspaceOriginAllowed("https://custom.example.com", []), false);
+
+  // User-facing Side Panel UI must never expose root domain or partner/agent wording
+  const sidepanelHtml = fs.readFileSync(path.join(ROOT, "src/sidepanel/index.html"), "utf8");
+  const sidepanelJs = fs.readFileSync(path.join(ROOT, "src/sidepanel/sidepanel.js"), "utf8");
+  assert.doesNotMatch(sidepanelHtml + sidepanelJs, /代理|gleamstar\.online/i);
 });

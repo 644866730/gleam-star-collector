@@ -298,6 +298,10 @@ function renderHeader() {
     els.btnWorkspacePill.className = "sp-ws-pill connected";
     els.wsPillText.textContent = ws.state.username || ws.state.siteName || "已连接";
     els.btnWorkspacePill.title = `已连接：${ws.state.siteName || ws.origin}（点击切回工作台）`;
+  } else if (ws && ws.bridgeReady === false) {
+    els.btnWorkspacePill.className = "sp-ws-pill disconnected";
+    els.wsPillText.textContent = "待刷新";
+    els.btnWorkspacePill.title = "检测到已打开工作台，但页面暂未就绪（请刷新工作台，或确认该站点已更新支持采图插件）";
   } else if (ws) {
     els.btnWorkspacePill.className = "sp-ws-pill disconnected";
     els.wsPillText.textContent = "未登录";
@@ -305,7 +309,7 @@ function renderHeader() {
   } else {
     els.btnWorkspacePill.className = "sp-ws-pill disconnected";
     els.wsPillText.textContent = "未连接";
-    els.btnWorkspacePill.title = "未发现打开的工作台，点击打开或绑定";
+    els.btnWorkspacePill.title = "未发现打开的工作台，请先打开工作台页面";
   }
 
   const isKnownEcommerce = Boolean(activeUrl && detectSite(activeUrl).id !== "generic");
@@ -612,8 +616,8 @@ function renderGrid() {
       els.emptyTitle.textContent = "采图篮是空的";
       els.emptyHint.textContent = "选图后点「+ 采图篮」，可跨多个商品页汇总一起导入。";
     } else if (state.scan?.isOwnWorkspace) {
-      els.emptyTitle.textContent = "当前在 Gleam Star 工作台";
-      els.emptyHint.textContent = "已自动跳过本站页面。切到淘宝、1688、京东、拼多多、抖音商城、美团、小红书等商品页即可继续采图。";
+      els.emptyTitle.textContent = "当前在工作台页面";
+      els.emptyHint.textContent = "已自动跳过当前工作台。切到淘宝、1688、京东、拼多多、抖音商城、美团、小红书等商品页即可继续采图。";
     } else if (state.scan?.unsupported) {
       els.emptyTitle.textContent = "请切到商品或笔记页面";
       els.emptyHint.textContent = "支持淘宝、天猫、1688、京东、拼多多、抖音商城、美团、小红书、快手、得物、唯品会等及各类独立站。";
@@ -817,8 +821,12 @@ function renderSettingsModal() {
     for (const item of state.workspaces) {
       const opt = document.createElement("option");
       opt.value = String(item.tabId);
-      const name = item.state?.siteName || item.origin;
-      const suffix = item.state?.authenticated ? (item.state.username ? ` · ${item.state.username}` : " · 已登录") : " · 未登录";
+      const name = item.state?.siteName || item.title || item.origin;
+      const suffix = item.state?.authenticated
+        ? (item.state.username ? ` · ${item.state.username}` : " · 已登录")
+        : item.bridgeReady === false
+          ? " · 待刷新/未就绪"
+          : " · 未登录";
       opt.textContent = `${name}${suffix}`;
       if (ws && item.tabId === ws.tabId) opt.selected = true;
       els.workspaceSelect.appendChild(opt);
@@ -830,7 +838,7 @@ function renderSettingsModal() {
   els.boundOriginsList.innerHTML = "";
   const builtinLi = document.createElement("li");
   builtinLi.innerHTML = `
-    <span class="sp-origin-text" title="https://gleamstar.online、https://test.gleamstar.online 及所有 *.gleamstar.online 代理分站">gleamstar.online（主站 / 测试站 / 所有代理站）</span>
+    <span class="sp-origin-text" title="打开受支持的工作台页面后自动识别连接，无需手动配置">受支持的工作台站点</span>
     <span class="sp-origin-badge">自动</span>
   `;
   els.boundOriginsList.appendChild(builtinLi);
@@ -911,8 +919,13 @@ async function refreshContext({ autoDetectTarget = false, skipGrid = false } = {
   state.activeTab = resp.activeTab;
   state.session = resp.session || null;
 
-  if (!state.selectedWorkspaceTabId && state.workspaces.length) {
-    state.selectedWorkspaceTabId = state.workspaces[0].tabId;
+  const currentSelected = state.workspaces.find((w) => w.tabId === state.selectedWorkspaceTabId);
+  const firstAuthed = state.workspaces.find((w) => w.state?.authenticated);
+  if (!currentSelected) {
+    state.selectedWorkspaceTabId = (firstAuthed || state.workspaces[0])?.tabId || null;
+  } else if (!currentSelected.state?.authenticated && firstAuthed) {
+    // Auto-upgrade to an authenticated workspace tab instead of staying stuck on an unauthenticated one
+    state.selectedWorkspaceTabId = firstAuthed.tabId;
   }
   if (autoDetectTarget) {
     if (state.session?.targetKind) {

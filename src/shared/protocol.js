@@ -1,7 +1,6 @@
 export const EXTENSION_PROTOCOL_VERSION = 3;
 export const EXTENSION_CHANNEL = "gleam-star-commerce-collector";
 export const WORKSPACE_MARKER_ATTR = "data-gleam-star-collector";
-export const DEFAULT_PRIMARY_WORKSPACE_URL = "https://gleamstar.online";
 export const BUILTIN_WORKSPACE_ROOT_DOMAINS = Object.freeze(["gleamstar.online"]);
 export const MAX_IMAGE_PIXELS = 24_000_000;
 export const MAX_SINGLE_IMAGE_BYTES = 10 * 1024 * 1024;

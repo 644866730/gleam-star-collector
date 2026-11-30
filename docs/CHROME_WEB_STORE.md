@@ -7,11 +7,7 @@
 ## 一、上架前准备与打包
 
 1. **确认版本号**：更新 `manifest.json` 和 `package.json` 中的 `version`（如 `0.1.0` → `0.1.1`），保持两者一致。
-2. **如希望预置正式主站域名**（让线上用户安装后无需手动点「绑定此站」），打包时传入环境变量：
-   ```bash
-   EXTENSION_SITE_ORIGINS="https://your-production-domain.com/*" npm run build:zip
-   ```
-   若面向多域名/代理商通用分发，可直接执行：
+2. **打包上架 ZIP**（如需额外预置其他自定义工作台域名，可传入环境变量 `EXTENSION_SITE_ORIGINS`）：
    ```bash
    npm test
    npm run build:zip
@@ -72,7 +68,7 @@ Chrome Web Store 对每一项权限都会要求填写英文（或清晰英文+�
 - **`declarativeNetRequestWithHostAccess`**  
   Temporarily attaches session-scoped `Referer` headers (`tabIds: [-1]`) strictly while downloading user-selected images from e-commerce CDNs that enforce hotlink protection; rules are removed immediately after the download completes.
 - **`host_permissions` / `optional_host_permissions`**  
-  Pre-configured host permissions cover major e-commerce websites/CDNs and official Gleam Star workspace domains (`https://gleamstar.online/*` and `https://*.gleamstar.online/*` including test and partner agent subdomains) so users get zero-config workspace delivery and seamless image fetching without repetitive prompts. Optional host permissions allow users to capture images from independent websites or bind another custom workspace domain only upon explicit user consent.
+  Pre-configured host permissions cover major e-commerce websites/CDNs and supported workspace domains (`https://gleamstar.online/*` and `https://*.gleamstar.online/*`) so users get zero-config workspace delivery and seamless image fetching without repetitive prompts. Optional host permissions allow users to capture images from independent websites or bind another custom workspace domain only upon explicit user consent.
 
 ### 3. Remote Code（远程代码声明）
 - 选择：**`No, I am not using remote code`**
@@ -91,4 +87,4 @@ Chrome Web Store 对每一项权限都会要求填写英文（或清晰英文+�
 2. **给审核员提供清晰演示说明（Reviewer Notes）**：
    - 在审核备注里附上一段简短操作步骤：打开任意含图片的网页（例如电商商品页或公开图片页）→ 点击扩展图标打开右侧 Side Panel → 勾选图片 → 展示本地提取与「快速使用教程」弹窗，无需第三方付费账号也能验证基本功能。
 3. **版本升级注意同步协议**：
-   - 本扩展与 Gleam Star 主站通过 `EXTENSION_PROTOCOL_VERSION` 通信；如主站与扩展同时升级协议，请先确认主站前端已同步上线并更新主仓库的 submodule 提交指针。
+   - 本扩展与工作台前端通过 `EXTENSION_PROTOCOL_VERSION` 通信；如工作台前端与扩展同时升级协议，请先确认前端已同步上线并更新主仓库的 submodule 提交指针。

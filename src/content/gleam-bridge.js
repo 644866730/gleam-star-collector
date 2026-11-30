@@ -38,9 +38,13 @@ import {
     }
   }
 
+  function hasWorkspaceBridgeMarker() {
+    return document.documentElement?.getAttribute(WORKSPACE_MARKER_ATTR) === "1";
+  }
+
   function isGleamWorkspacePage() {
     if (isAdminConsoleHost(window.location.origin)) return false;
-    if (document.documentElement?.getAttribute(WORKSPACE_MARKER_ATTR) === "1") return true;
+    if (hasWorkspaceBridgeMarker()) return true;
     if (document.querySelector("meta[name='csrf-token']") && document.getElementById("app")) return true;
     return false;
   }
@@ -164,7 +168,8 @@ import {
 
     if (message.type === MSG.PAGE_GET_WORKSPACE_STATE) {
       requestWorkspaceStateFromPage().then((state) => {
-        sendResponse({ isWorkspace: isGleamWorkspacePage(), state });
+        const bridgeReady = hasWorkspaceBridgeMarker() || Boolean(state);
+        sendResponse({ isWorkspace: isGleamWorkspacePage(), bridgeReady, state });
       });
       return true;
     }
