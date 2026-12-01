@@ -63,6 +63,7 @@ async function bundleScripts() {
   const entries = [
     { in: "src/background/service-worker.js", out: "background/service-worker.js", format: "esm" },
     { in: "src/content/extractor.js", out: "content/extractor.js", format: "iife" },
+    { in: "src/content/area-capture.js", out: "content/area-capture.js", format: "iife" },
     { in: "src/content/gleam-bridge.js", out: "content/gleam-bridge.js", format: "iife" },
     { in: "src/offscreen/converter.js", out: "offscreen/converter.js", format: "iife" },
     { in: "src/sidepanel/sidepanel.js", out: "sidepanel/sidepanel.js", format: "iife" },
@@ -110,6 +111,7 @@ function verifyDist(manifest) {
     "sidepanel/sidepanel.css",
     "sidepanel/sidepanel.js",
     "content/extractor.js",
+    "content/area-capture.js",
     "content/gleam-bridge.js",
     "offscreen/offscreen.html",
     "offscreen/converter.js",

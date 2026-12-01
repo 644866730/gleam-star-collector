@@ -85,6 +85,85 @@ export const COMMERCE_TARGETS = Object.freeze({
     supportsProductText: false,
     description: "导入模特图（自动切上传模特）或服装搭配图",
   }),
+  workshop_translate: Object.freeze({
+    kind: "workshop_translate",
+    slot: "reference",
+    label: "图片翻译",
+    shortLabel: "图片翻译",
+    slotLabel: "待翻译图",
+    defaultLimit: 1,
+    supportsProductSlot: false,
+    productSlotLabel: "",
+    defaultProductLimit: 0,
+    supportsProductText: false,
+    description: "直达商品图工坊「图片翻译」，一键翻译图中多国文字",
+  }),
+  tool_layer_split: Object.freeze({
+    kind: "tool_layer_split",
+    slot: "reference",
+    label: "图片转 PSD",
+    shortLabel: "图片转PSD",
+    slotLabel: "待拆源图",
+    defaultLimit: 1,
+    supportsProductSlot: false,
+    productSlotLabel: "",
+    defaultProductLimit: 0,
+    supportsProductText: false,
+    description: "将平面主图/海报拆分为可编辑文字与独立图层 PSD",
+  }),
+  tool_cutout: Object.freeze({
+    kind: "tool_cutout",
+    slot: "reference",
+    label: "透明抠图",
+    shortLabel: "透明抠图",
+    slotLabel: "待抠源图",
+    defaultLimit: 1,
+    supportsProductSlot: false,
+    productSlotLabel: "",
+    defaultProductLimit: 0,
+    supportsProductText: false,
+    description: "一键去除背景输出透明 PNG",
+  }),
+  tool_superscale: Object.freeze({
+    kind: "tool_superscale",
+    slot: "reference",
+    label: "高清放大",
+    shortLabel: "高清放大",
+    slotLabel: "待放大图",
+    defaultLimit: 1,
+    supportsProductSlot: false,
+    productSlotLabel: "",
+    defaultProductLimit: 0,
+    supportsProductText: false,
+    forceNonWebp: true,
+    description: "无损超清放大低清商品图/参考图",
+  }),
+  canvas: Object.freeze({
+    kind: "canvas",
+    slot: "reference",
+    label: "无限画布",
+    shortLabel: "无限画布",
+    slotLabel: "画布素材",
+    defaultLimit: 20,
+    supportsProductSlot: false,
+    productSlotLabel: "",
+    defaultProductLimit: 0,
+    supportsProductText: false,
+    description: "批量平铺到无限画布作为情绪板或工作流节点",
+  }),
+  video: Object.freeze({
+    kind: "video",
+    slot: "reference",
+    label: "视频生成",
+    shortLabel: "视频生成",
+    slotLabel: "首尾帧",
+    defaultLimit: 2,
+    supportsProductSlot: true,
+    productSlotLabel: "视频参考图",
+    defaultProductLimit: 9,
+    supportsProductText: false,
+    description: "作为图生视频的首帧/尾帧或参考图素材",
+  }),
 });
 
 export const COMMERCE_TARGET_ORDER = Object.freeze([
@@ -94,6 +173,12 @@ export const COMMERCE_TARGET_ORDER = Object.freeze([
   "detail",
   "non_entity",
   "try_on",
+  "workshop_translate",
+  "tool_layer_split",
+  "tool_cutout",
+  "tool_superscale",
+  "canvas",
+  "video",
 ]);
 
 export const MSG = Object.freeze({
@@ -124,17 +209,22 @@ export const MSG = Object.freeze({
   BG_RESUME_PENDING_TRANSFER: "BG_RESUME_PENDING_TRANSFER",
   BG_DISCARD_PENDING_TRANSFER: "BG_DISCARD_PENDING_TRANSFER",
   BG_PREVIEW_IMAGE: "BG_PREVIEW_IMAGE",
+  BG_PREPARE_DOWNLOAD_FILES: "BG_PREPARE_DOWNLOAD_FILES",
+  BG_START_AREA_CAPTURE: "BG_START_AREA_CAPTURE",
+  BG_AREA_CAPTURED: "BG_AREA_CAPTURED",
   BG_IMPORT_PROGRESS: "BG_IMPORT_PROGRESS",
   BG_SCAN_INCREMENTAL: "BG_SCAN_INCREMENTAL",
   BG_WORKSPACE_UPDATED: "BG_WORKSPACE_UPDATED",
 
-  // Content Extractor commands
+  // Content Extractor & Area Capture commands
   EXT_SCAN_PAGE: "EXT_SCAN_PAGE",
   EXT_START_SCROLL: "EXT_START_SCROLL",
   EXT_STOP_SCROLL: "EXT_STOP_SCROLL",
+  EXT_START_AREA_CAPTURE: "EXT_START_AREA_CAPTURE",
 
-  // Offscreen image normalization & long-image splitting
+  // Offscreen image normalization, cropping & long-image splitting
   OFFSCREEN_NORMALIZE_IMAGE: "OFFSCREEN_NORMALIZE_IMAGE",
+  OFFSCREEN_CROP_IMAGE: "OFFSCREEN_CROP_IMAGE",
 });
 
 export function normalizeTargetKind(kind) {

@@ -11,9 +11,11 @@ import {
   normalizeTargetSlot,
   originToMatchPattern,
   planLongImageSlices,
+  sanitizeFilename,
   slotMetaForTarget,
 } from "../shared/protocol.js";
 import { IMAGE_GROUPS, dedupeKeyForUrl, detectSite } from "../shared/site-rules.js";
+import { base64ToBytes, buildZipUint8Array } from "../shared/zip-builder.js";
 
 const BASKET_STORAGE_KEY = "gs_collector_basket_v1";
 const TIP_DISMISSED_KEY = "gs_collector_tip_dismissed_v1";
@@ -35,11 +37,14 @@ const state = {
   aspectFilter: "all",
   sortMode: "page",
   selectedOrder: [],
+  capturedItems: [],
   basket: [],
   splitTallImages: false,
   previewCache: new Map(),
   previewLoading: new Set(),
   importing: false,
+  downloading: false,
+  capturing: false,
   currentImportId: "",
   failedItems: [],
   previewModalItem: null,
@@ -71,6 +76,7 @@ const els = {
   siteDotBadge: document.getElementById("siteDotBadge"),
   btnRescan: document.getElementById("btnRescan"),
   btnAutoScroll: document.getElementById("btnAutoScroll"),
+  btnAreaCapture: document.getElementById("btnAreaCapture"),
   btnToggleFilter: document.getElementById("btnToggleFilter"),
   filterActiveDot: document.getElementById("filterActiveDot"),
   btnSelectAllGroup: document.getElementById("btnSelectAllGroup"),
@@ -91,6 +97,7 @@ const els = {
   errorLine: document.getElementById("errorLine"),
   progressWrap: document.getElementById("progressWrap"),
   progressBar: document.getElementById("progressBar"),
+  btnDownloadLocal: document.getElementById("btnDownloadLocal"),
   btnAddToBasket: document.getElementById("btnAddToBasket"),
   btnRetryFailed: document.getElementById("btnRetryFailed"),
   btnCancelImport: document.getElementById("btnCancelImport"),
@@ -212,9 +219,15 @@ function matchesFilters(img) {
   return true;
 }
 
+function allPageImages() {
+  const scanned = Array.isArray(state.scan?.images) ? state.scan.images : [];
+  if (!state.capturedItems.length) return scanned;
+  return [...state.capturedItems, ...scanned];
+}
+
 function visibleImages() {
   if (isBasketView()) return state.basket;
-  const all = Array.isArray(state.scan?.images) ? state.scan.images : [];
+  const all = allPageImages();
   if (state.activeGroup === "selected") {
     const map = new Map(all.map((item) => [item.id, item]));
     return state.selectedOrder.map((id) => map.get(id)).filter(Boolean);
@@ -235,7 +248,7 @@ function visibleImages() {
 }
 
 function imageById(id) {
-  return (state.scan?.images || []).find((item) => item.id === id) || null;
+  return allPageImages().find((item) => item.id === id) || null;
 }
 
 function previewCacheKey(item) {
@@ -271,7 +284,13 @@ function trimSelectionToSlotCapacity() {
 }
 
 function shortSlotName(kind, slot) {
-  if (kind === "generate") return "生图参考图";
+  const def = COMMERCE_TARGETS[kind];
+  if (def && def.supportsProductSlot === false) {
+    return def.slotLabel || "参考图";
+  }
+  if (kind === "video") {
+    return slot === "product" ? "参考图" : "首尾帧";
+  }
   if (slot === "product") {
     if (kind === "try_on") return "服装图";
     if (kind === "non_entity") return "样张图";
@@ -385,6 +404,7 @@ function renderControls() {
   els.btnAutoScroll.textContent = scrolling ? "停止" : "加载详情";
   els.btnAutoScroll.classList.toggle("active", scrolling);
   els.btnAutoScroll.disabled = isOwnWorkspace || Boolean(state.scan?.unsupported);
+  els.btnAreaCapture.disabled = state.capturing || isOwnWorkspace || Boolean(state.scan?.unsupported);
   els.btnRescan.disabled = isOwnWorkspace;
 
   const hasFilter = state.minDim !== 200 || state.aspectFilter !== "all" || state.sortMode !== "page";
@@ -395,7 +415,7 @@ function renderControls() {
   const hasProductCopy = !isOwnWorkspace && Boolean(state.scan?.productMeta?.productName || state.scan?.productMeta?.productNotes);
   els.btnCopyProductMeta.hidden = !hasProductCopy;
 
-  const all = Array.isArray(state.scan?.images) ? state.scan.images : [];
+  const all = allPageImages();
   const filtered = all.filter(matchesFilters);
   const counts = {
     all: filtered.length,
@@ -576,13 +596,16 @@ async function addSelectedToBasket() {
       url: item.url,
       fallbackUrl: item.fallbackUrl,
       previewUrl: item.previewUrl,
+      inlineBase64: item.inlineBase64 || "",
+      mime: item.mime || "",
+      isCapture: Boolean(item.isCapture),
       upgraded: item.upgraded,
       width: item.width,
       height: item.height,
       group: item.group,
       alt: item.alt || "",
-      sourceUrl: pageUrl,
-      sourceSite: pageSite,
+      sourceUrl: item.sourceUrl || pageUrl,
+      sourceSite: item.sourceSite || pageSite,
     });
     added += 1;
   }
@@ -598,6 +621,7 @@ function renderCardOverlayBadges(badgesEl, item, showSite) {
   const dimText = item.width > 0 && item.height > 0 ? `${item.width}×${item.height}` : "";
   const isTall = classifyAspectBucket(item.width, item.height) === "tall";
   const rightTags = [
+    item.isCapture ? '<span class="sp-mini-tag capture">截图</span>' : "",
     showSite && item.sourceSite ? `<span class="sp-mini-tag site">${item.sourceSite}</span>` : "",
     isTall ? '<span class="sp-mini-tag tall">长图</span>' : "",
   ].filter(Boolean).join("");
@@ -627,7 +651,7 @@ function renderGrid() {
       els.emptyHint.textContent = "点「筛选」放宽尺寸或比例限制，或切回「全部」。";
     } else {
       els.emptyTitle.textContent = "暂未扫描到可用图片";
-      els.emptyHint.textContent = "点击「加载详情」自动滚动页面加载，或点「刷新」重试。";
+      els.emptyHint.textContent = "点击「加载详情」自动滚动加载、点「刷新」重试，或用「截屏」手动框选画面。";
     }
     return;
   }
@@ -782,18 +806,23 @@ function renderFooter() {
       : `检测到 ${tallItems.length} 张长图 · 勾选按屏自动切分`;
   }
 
-  els.btnAddToBasket.hidden = isBasketView() || state.importing || count === 0;
-  els.btnCancelImport.hidden = !state.importing;
-  els.btnRetryFailed.hidden = state.importing || state.failedItems.length === 0;
+  const busy = state.importing || state.downloading;
+  els.btnDownloadLocal.hidden = busy || count === 0;
+  els.btnAddToBasket.hidden = isBasketView() || busy || count === 0;
+  els.btnCancelImport.hidden = !busy;
+  els.btnRetryFailed.hidden = busy || state.failedItems.length === 0;
   if (state.failedItems.length > 0) {
     els.btnRetryFailed.textContent = `重试(${state.failedItems.length})`;
   }
 
-  els.btnImport.disabled = state.importing || count === 0;
+  els.btnImport.disabled = busy || count === 0;
   const targetShort = limits.shortLabel || "工作台";
-  const slotText = state.targetKind === "generate" ? "" : shortSlotName(state.targetKind, state.targetSlot);
+  const hasDualSlots = limits.supportsProductSlot !== false;
+  const slotText = hasDualSlots ? shortSlotName(state.targetKind, state.targetSlot) : "";
   if (state.importing) {
     els.btnImport.textContent = "导入中…";
+  } else if (state.downloading) {
+    els.btnImport.textContent = "打包中…";
   } else if (count > 0) {
     const prefix = isBasketView() ? "导入采图篮" : "导入";
     els.btnImport.textContent = slotText
@@ -904,8 +933,21 @@ async function ensureImageHostPermissions(items) {
   }
 }
 
+async function getCurrentWindowId() {
+  try {
+    const win = await chrome.windows?.getCurrent?.();
+    return win?.id || null;
+  } catch {
+    return null;
+  }
+}
+
 async function refreshContext({ autoDetectTarget = false, skipGrid = false } = {}) {
-  const resp = await chrome.runtime.sendMessage({ type: MSG.BG_GET_CONTEXT });
+  const windowId = await getCurrentWindowId();
+  const resp = await chrome.runtime.sendMessage({
+    type: MSG.BG_GET_CONTEXT,
+    payload: windowId ? { windowId } : {},
+  });
   if (!resp?.ok) return;
   state.settings = resp.settings;
   if (state.settings?.splitTallImages && !state.splitTallImages) {
@@ -913,8 +955,24 @@ async function refreshContext({ autoDetectTarget = false, skipGrid = false } = {
   }
   state.workspaces = resp.workspaces || [];
   state.pendingTransfers = resp.pendingTransfers || [];
+  const prevTabId = state.activeTab?.id || null;
+  if (resp.activeTab?.url !== state.activeTab?.url) {
+    state.captureNeedsPermission = false;
+  }
   state.activeTab = resp.activeTab;
   state.session = resp.session || null;
+  const sessionCaptures = Array.isArray(resp.capturedItems) ? resp.capturedItems : [];
+  if (prevTabId !== (resp.activeTab?.id || null)) {
+    state.capturedItems = [...sessionCaptures];
+  } else if (sessionCaptures.length) {
+    const existingIds = new Set(state.capturedItems.map((it) => it.id));
+    for (const item of sessionCaptures) {
+      if (item?.id && !existingIds.has(item.id)) {
+        state.capturedItems.unshift(item);
+        existingIds.add(item.id);
+      }
+    }
+  }
 
   const currentSelected = state.workspaces.find((w) => w.tabId === state.selectedWorkspaceTabId);
   const firstAuthed = state.workspaces.find((w) => w.state?.authenticated);
@@ -951,7 +1009,10 @@ async function scanActivePage({ resetSelection = false, showFeedback = false } =
     els.btnRescan.textContent = "扫描中…";
   }
   try {
-    const resp = await chrome.runtime.sendMessage({ type: MSG.BG_SCAN_ACTIVE_TAB });
+    const resp = await chrome.runtime.sendMessage({
+      type: MSG.BG_SCAN_ACTIVE_TAB,
+      payload: state.activeTab?.id ? { tabId: state.activeTab.id } : {},
+    });
     state.scan = resp || null;
     lastScannedUrl = resp?.url || state.activeTab?.url || "";
     lastGridSignature = `${resp?.url || ""}|${resp?.scrolling ? 1 : 0}|${(resp?.images || []).map((i) => i.id).join(",")}`;
@@ -965,7 +1026,7 @@ async function scanActivePage({ resetSelection = false, showFeedback = false } =
       state.failedItems = [];
       if (!isBasketView()) state.activeGroup = "all";
     } else {
-      const validIds = new Set((resp?.images || []).map((i) => i.id));
+      const validIds = new Set(allPageImages().map((i) => i.id));
       state.selectedOrder = state.selectedOrder.filter((id) => validIds.has(id));
     }
     if (showFeedback) {
@@ -981,7 +1042,7 @@ async function scanActivePage({ resetSelection = false, showFeedback = false } =
 }
 
 async function startImport(explicitItems = null) {
-  if (state.importing) return;
+  if (state.importing || state.downloading) return;
   const fromBasket = !explicitItems && isBasketView();
   const items = explicitItems || activeImportItems();
   if (!items.length) return;
@@ -1134,6 +1195,153 @@ for (const btn of [els.btnSlotReference, els.btnSlotProduct]) {
 
 els.btnRescan.addEventListener("click", () => scanActivePage({ resetSelection: false, showFeedback: true }));
 
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, 1500);
+}
+
+function insertCapturedItem(item) {
+  if (!item?.id) return;
+  if (!state.capturedItems.some((existing) => existing.id === item.id)) {
+    state.capturedItems.unshift(item);
+  }
+  if (isBasketView() || state.activeGroup === "detail" || state.activeGroup === "sku" || state.activeGroup === "other") {
+    state.activeGroup = "all";
+  }
+  const limits = currentTargetLimits();
+  const cap = limits.connected ? limits.remaining : limits.limit;
+  if (cap === 1) {
+    state.selectedOrder = [item.id];
+  } else if (cap > 1 && state.selectedOrder.length < cap && !state.selectedOrder.includes(item.id)) {
+    state.selectedOrder.push(item.id);
+  }
+  setError("");
+  setStatus(`已截取区域图（${item.width}×${item.height}），可直接导入或存本地`);
+  renderAll();
+}
+
+async function handleAreaCapture() {
+  if (state.capturing || state.importing || state.downloading) return;
+  if (state.captureNeedsPermission && chrome.permissions?.request) {
+    const granted = await chrome.permissions.request({ origins: ["<all_urls>"] }).catch(() => false);
+    if (!granted) {
+      setError("未授予跨页截屏权限。你也可以在左侧网页右键「框选网页区域截屏」或按 Alt+Shift+X 直接截屏。");
+      setStatus("");
+      return;
+    }
+    state.captureNeedsPermission = false;
+  }
+  state.capturing = true;
+  setError("");
+  setStatus("请在左侧网页拖动鼠标框选要采集的区域（按 Esc 取消）…");
+  renderControls();
+  try {
+    const resp = await chrome.runtime.sendMessage({
+      type: MSG.BG_START_AREA_CAPTURE,
+      payload: { tabId: state.activeTab?.id || null },
+    });
+    if (resp?.ok && resp.item) {
+      state.captureNeedsPermission = false;
+      insertCapturedItem(resp.item);
+    } else if (resp?.cancelled) {
+      setStatus("已取消区域截屏");
+    } else {
+      if (resp?.needsCapturePermission) {
+        state.captureNeedsPermission = true;
+      }
+      setError(resp?.error || "区域截屏失败，请重试。");
+      setStatus("");
+    }
+  } catch (error) {
+    setError(error?.message || "区域截屏异常，请重试。");
+    setStatus("");
+  } finally {
+    state.capturing = false;
+    renderControls();
+  }
+}
+
+async function handleDownloadLocal() {
+  if (state.importing || state.downloading) return;
+  const fromBasket = isBasketView();
+  const items = activeImportItems();
+  if (!items.length) return;
+
+  await ensureImageHostPermissions(items);
+
+  state.downloading = true;
+  state.failedItems = [];
+  state.currentImportId = `dl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  setError("");
+  setStatus(`正在提取 ${items.length} 张高清原图…`);
+  setProgress(8);
+  renderFooter();
+
+  try {
+    const resp = await chrome.runtime.sendMessage({
+      type: MSG.BG_PREPARE_DOWNLOAD_FILES,
+      payload: {
+        importId: state.currentImportId,
+        items,
+        sourceUrl: state.scan?.url || state.activeTab?.url || "",
+        sourceSite: fromBasket ? "采图篮" : (state.scan?.site?.name?.split(" / ")[0] || "采图"),
+        splitTallImages: Boolean(state.splitTallImages),
+      },
+    });
+    state.failedItems = Array.isArray(resp?.failedItems) ? resp.failedItems : [];
+    if (resp?.ok && Array.isArray(resp.files) && resp.files.length) {
+      const files = resp.files;
+      if (files.length === 1) {
+        const single = files[0];
+        const bytes = base64ToBytes(single.base64);
+        triggerBlobDownload(new Blob([bytes], { type: single.mime || "image/png" }), single.name || "image.png");
+        setStatus(`已保存高清原图：${single.name}`);
+      } else {
+        setStatus(`正在打包 ${files.length} 张原图为 ZIP…`);
+        setProgress(96);
+        const entries = files.map((file) => ({
+          name: file.name,
+          bytes: base64ToBytes(file.base64),
+        }));
+        const zipBytes = buildZipUint8Array(entries);
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const stamp = `${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+        const sitePrefix = sanitizeFilename(
+          fromBasket ? "采图篮" : (state.scan?.site?.name?.split(" / ")[0] || "网页"),
+          "采图",
+        );
+        const zipName = `采图助手-${sitePrefix}-${files.length}张-${stamp}.zip`;
+        triggerBlobDownload(new Blob([zipBytes], { type: "application/zip" }), zipName);
+        const extra = state.failedItems.length ? `（${state.failedItems.length} 张失败）` : "";
+        setStatus(`已打包下载 ${files.length} 张高清原图（ZIP）${extra}`);
+      }
+    } else if (resp?.aborted) {
+      setStatus("已取消下载");
+    } else {
+      setError(resp?.error || "下载失败，请重试。");
+      setStatus("");
+    }
+  } catch (error) {
+    setError(error?.message || "下载异常，请重试。");
+    setStatus("");
+  } finally {
+    state.downloading = false;
+    state.currentImportId = "";
+    setProgress(-1);
+    renderFooter();
+  }
+}
+
 els.btnAutoScroll.addEventListener("click", async () => {
   const scrolling = Boolean(state.scan?.scrolling);
   const type = scrolling ? MSG.BG_STOP_AUTO_SCROLL : MSG.BG_START_AUTO_SCROLL;
@@ -1146,6 +1354,14 @@ els.btnAutoScroll.addEventListener("click", async () => {
     renderControls();
     renderGrid();
   }
+});
+
+els.btnAreaCapture.addEventListener("click", () => {
+  void handleAreaCapture();
+});
+
+els.btnDownloadLocal.addEventListener("click", () => {
+  void handleDownloadLocal();
 });
 
 els.btnToggleFilter.addEventListener("click", () => {
@@ -1403,6 +1619,13 @@ chrome.runtime.onMessage.addListener((message) => {
     if (nextSig !== lastGridSignature) {
       lastGridSignature = nextSig;
       renderGrid();
+    }
+    return;
+  }
+  if (message.type === MSG.BG_AREA_CAPTURED && message.payload?.item) {
+    const capturedTabId = message.payload.tabId || null;
+    if (!capturedTabId || !state.activeTab?.id || capturedTabId === state.activeTab.id) {
+      insertCapturedItem(message.payload.item);
     }
     return;
   }

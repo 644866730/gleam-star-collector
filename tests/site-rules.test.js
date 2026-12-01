@@ -31,6 +31,7 @@ import {
   pickLargestSrcsetUrl,
   upgradeImageUrl,
 } from "../src/shared/site-rules.js";
+import { buildZipUint8Array, crc32Bytes } from "../src/shared/zip-builder.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -191,20 +192,37 @@ test("categorizeCandidates deduplicates by normalized URL and preserves group pr
   assert.equal(sorted[0].width, 800);
 });
 
-test("protocol helpers cover normal image generation, all 5 commerce targets, dual slots, aspect buckets, and CDN origin collection", () => {
-  assert.deepEqual(COMMERCE_TARGET_ORDER, ["generate", "replica", "main", "detail", "non_entity", "try_on"]);
+test("protocol helpers cover all 12 targets (generation, commerce, workshop/tools, canvas, video), dual slots, and CDN origin collection", () => {
+  assert.deepEqual(COMMERCE_TARGET_ORDER, [
+    "generate",
+    "replica",
+    "main",
+    "detail",
+    "non_entity",
+    "try_on",
+    "workshop_translate",
+    "tool_layer_split",
+    "tool_cutout",
+    "tool_superscale",
+    "canvas",
+    "video",
+  ]);
   for (const kind of COMMERCE_TARGET_ORDER) {
     assert.equal(normalizeTargetKind(kind), kind);
     assert.equal(COMMERCE_TARGETS[kind].slot, "reference");
     assert.equal(slotMetaForTarget(kind, "reference").slot, "reference");
     if (COMMERCE_TARGETS[kind].supportsProductSlot === false) {
       assert.equal(slotMetaForTarget(kind, "product").slot, "reference");
-      assert.equal(slotMetaForTarget(kind, "product").slotLabel, "生图参考图");
+      assert.equal(slotMetaForTarget(kind, "product").slotLabel, COMMERCE_TARGETS[kind].slotLabel);
     } else {
       assert.equal(slotMetaForTarget(kind, "product").slot, "product");
       assert.ok(slotMetaForTarget(kind, "product").slotLabel.length > 0);
     }
   }
+  assert.equal(COMMERCE_TARGETS.tool_superscale.forceNonWebp, true);
+  assert.equal(slotMetaForTarget("video", "reference").defaultLimit, 2);
+  assert.equal(slotMetaForTarget("video", "product").defaultLimit, 9);
+  assert.equal(slotMetaForTarget("canvas", "reference").defaultLimit, 20);
   assert.equal(normalizeTargetKind("unknown"), "replica");
   assert.equal(normalizeTargetSlot("product"), "product");
   assert.equal(normalizeTargetSlot("other"), "reference");
@@ -284,4 +302,26 @@ test("builtin workspace origin auto-binding covers root/subdomains and excludes 
   const sidepanelHtml = fs.readFileSync(path.join(ROOT, "src/sidepanel/index.html"), "utf8");
   const sidepanelJs = fs.readFileSync(path.join(ROOT, "src/sidepanel/sidepanel.js"), "utf8");
   assert.doesNotMatch(sidepanelHtml + sidepanelJs, /代理|gleamstar\.online/i);
+});
+
+test("zip-builder creates valid standard PKZIP archives with UTF-8 names and deduplication", () => {
+  const bytesA = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+  const bytesB = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 8, 7]);
+  assert.equal(crc32Bytes(new TextEncoder().encode("123456789")), 0xcbf43926);
+
+  const zip = buildZipUint8Array([
+    { name: "淘宝-1.png", bytes: bytesA },
+    { name: "淘宝-1.png", bytes: bytesB },
+  ]);
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  // Local file header PK\x03\x04
+  assert.equal(view.getUint32(0, true), 0x04034b50);
+  // End of central directory PK\x05\x06 at tail
+  assert.equal(view.getUint32(zip.byteLength - 22, true), 0x06054b50);
+  // Entry count === 2
+  assert.equal(view.getUint16(zip.byteLength - 12, true), 2);
+  // Deduplicated second filename present
+  const text = new TextDecoder().decode(zip);
+  assert.ok(text.includes("淘宝-1.png"));
+  assert.ok(text.includes("淘宝-1-2.png"));
 });

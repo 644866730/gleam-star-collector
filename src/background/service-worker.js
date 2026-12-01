@@ -261,9 +261,22 @@ async function fetchImageBinary(candidateUrl, fallbackUrl, { signal, preferHighR
   throw new Error(lastError);
 }
 
-async function normalizeImageViaOffscreen(buffer, contentType, options = {}) {
+function extractInlineImageData(item) {
+  const inlineBase64 = typeof item?.inlineBase64 === "string" && item.inlineBase64 ? item.inlineBase64 : "";
+  if (inlineBase64) {
+    return { base64: inlineBase64, contentType: item.mime || "image/png" };
+  }
+  const url = String(item?.url || "");
+  if (url.startsWith("data:image/")) {
+    const match = url.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+    if (match) return { base64: match[2], contentType: match[1].toLowerCase() };
+  }
+  return null;
+}
+
+async function normalizeImageViaOffscreen(bufferOrBase64, contentType, options = {}) {
   await ensureOffscreenDocument();
-  const base64 = arrayBufferToBase64(buffer);
+  const base64 = typeof bufferOrBase64 === "string" ? bufferOrBase64 : arrayBufferToBase64(bufferOrBase64);
   const result = await chrome.runtime.sendMessage({
     type: MSG.OFFSCREEN_NORMALIZE_IMAGE,
     payload: {
@@ -271,10 +284,23 @@ async function normalizeImageViaOffscreen(buffer, contentType, options = {}) {
       contentType,
       splitTallImages: Boolean(options.splitTallImages),
       maxSlices: Number(options.maxSlices) || 1,
+      forceNonWebp: Boolean(options.forceNonWebp),
     },
   });
   if (!result || !result.ok) {
     throw new Error(result?.error || "图片格式标准化失败");
+  }
+  return result;
+}
+
+async function cropImageViaOffscreen(dataUrl, rect) {
+  await ensureOffscreenDocument();
+  const result = await chrome.runtime.sendMessage({
+    type: MSG.OFFSCREEN_CROP_IMAGE,
+    payload: { dataUrl, rect },
+  });
+  if (!result || !result.ok) {
+    throw new Error(result?.error || "截图裁剪失败");
   }
   return result;
 }
@@ -438,42 +464,22 @@ async function deliverFilesToTab(tabId, transferMeta, normalizedFiles, onProgres
 
 // ---- Core Import Orchestration ----
 
-async function runImportBatch(request) {
-  const {
-    importId = `imp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    items = [],
-    targetKind: rawKind = "replica",
-    slot = "reference",
-    sourceUrl = "",
-    sourceTitle = "",
-    sourceSite = "",
-    productMeta = null,
-    splitTallImages = false,
-    maxOutputCount = 20,
-    preferredWorkspaceTabId = null,
-    activeTabId = null,
-  } = request || {};
-
-  const targetKind = normalizeTargetKind(rawKind);
-  const cleanSlot = slotMetaForTarget(targetKind, normalizeTargetSlot(slot)).slot;
-  if (!Array.isArray(items) || !items.length) {
-    return { ok: false, error: "请先选择至少一张图片。" };
-  }
-
-  const settings = await getSettings();
-  const controller = new AbortController();
-  activeImportCancels.set(importId, controller);
-
-  const emitProgress = (payload) => {
-    chrome.runtime.sendMessage({
-      type: MSG.BG_IMPORT_PROGRESS,
-      payload: { importId, ...payload },
-    }).catch(() => {});
-  };
-
+async function extractAndNormalizeItems({
+  importId,
+  items = [],
+  sourceUrl = "",
+  sourceSite = "",
+  splitTallImages = false,
+  maxOutputCount = 20,
+  forceNonWebp = false,
+  preferHighRes = true,
+  controller,
+  emitProgress,
+}) {
   // Group Referer DNR rules per unique sourceUrl so mixed cross-site basket imports work seamlessly
   const urlsByReferer = new Map();
   for (const item of items) {
+    if (extractInlineImageData(item)) continue;
     const referer = isHttpUrl(item.sourceUrl) ? item.sourceUrl : sourceUrl;
     if (!isHttpUrl(referer)) continue;
     if (!urlsByReferer.has(referer)) urlsByReferer.set(referer, []);
@@ -494,7 +500,7 @@ async function runImportBatch(request) {
     splitCreatedCount: 0,
     convertedCount: 0,
   };
-  const outputCap = Math.max(items.length, Math.min(20, Number(maxOutputCount) || 20));
+  const outputCap = Math.max(items.length, Math.min(30, Number(maxOutputCount) || 20));
   let extraSliceBudget = Math.max(0, outputCap - items.length);
 
   try {
@@ -506,24 +512,35 @@ async function runImportBatch(request) {
         const entry = queue.shift();
         if (!entry) break;
         const { item, idx } = entry;
-        emitProgress({
+        emitProgress?.({
           stage: "downloading",
           current: completed + 1,
           total: items.length,
           message: `正在提取并标准化第 ${completed + 1} / ${items.length} 张…`,
         });
         try {
-          const downloaded = await fetchImageBinary(item.url, item.fallbackUrl, {
-            signal: controller.signal,
-            preferHighRes: settings.preferHighRes !== false,
-          });
+          const inlineData = extractInlineImageData(item);
+          let payloadSource;
+          let contentType;
+          if (inlineData) {
+            payloadSource = inlineData.base64;
+            contentType = inlineData.contentType;
+          } else {
+            const downloaded = await fetchImageBinary(item.url, item.fallbackUrl, {
+              signal: controller.signal,
+              preferHighRes,
+            });
+            payloadSource = downloaded.buffer;
+            contentType = downloaded.contentType;
+          }
           if (controller.signal.aborted) break;
 
           const allowSplit = Boolean(splitTallImages) && extraSliceBudget > 0;
           const maxSlicesForItem = allowSplit ? Math.min(6, 1 + extraSliceBudget) : 1;
-          const normalized = await normalizeImageViaOffscreen(downloaded.buffer, downloaded.contentType, {
+          const normalized = await normalizeImageViaOffscreen(payloadSource, contentType, {
             splitTallImages: allowSplit,
             maxSlices: maxSlicesForItem,
+            forceNonWebp,
           });
 
           const outList = Array.isArray(normalized.files) && normalized.files.length ? normalized.files : [normalized];
@@ -534,7 +551,7 @@ async function runImportBatch(request) {
             stats.splitCreatedCount += outList.length;
           }
 
-          const itemSite = item.sourceSite || sourceSite || "采集参考图";
+          const itemSite = item.sourceSite || sourceSite || (item.isCapture ? "网页截图" : "采集参考图");
           const prefix = sanitizeFilename(itemSite, "采集参考图");
           perItemOutputs[idx] = outList.map((fileItem, subIdx) => {
             if (fileItem.converted) stats.convertedCount += 1;
@@ -570,10 +587,124 @@ async function runImportBatch(request) {
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
     if (controller.signal.aborted) {
+      return { aborted: true, readyFiles: [], failedItems, stats };
+    }
+    const readyFiles = perItemOutputs.flat().filter(Boolean).slice(0, outputCap);
+    return { aborted: false, readyFiles, failedItems, stats };
+  } finally {
+    for (const ruleId of activeRuleIds) {
+      await clearTemporaryRefererRule(ruleId);
+    }
+  }
+}
+
+async function prepareDownloadFiles(request) {
+  const {
+    importId = `dl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    items = [],
+    sourceUrl = "",
+    sourceSite = "",
+    splitTallImages = false,
+  } = request || {};
+
+  if (!Array.isArray(items) || !items.length) {
+    return { ok: false, error: "请先选择至少一张图片。" };
+  }
+
+  const settings = await getSettings();
+  const controller = new AbortController();
+  activeImportCancels.set(importId, controller);
+
+  const emitProgress = (payload) => {
+    chrome.runtime.sendMessage({
+      type: MSG.BG_IMPORT_PROGRESS,
+      payload: { importId, ...payload },
+    }).catch(() => {});
+  };
+
+  try {
+    const { aborted, readyFiles, failedItems, stats } = await extractAndNormalizeItems({
+      importId,
+      items,
+      sourceUrl,
+      sourceSite,
+      splitTallImages,
+      maxOutputCount: Math.max(items.length, 30),
+      forceNonWebp: false,
+      preferHighRes: settings.preferHighRes !== false,
+      controller,
+      emitProgress,
+    });
+    if (aborted) return { ok: false, aborted: true, error: "已取消下载。" };
+    if (!readyFiles.length) {
+      return {
+        ok: false,
+        failedItems,
+        error: failedItems[0]?.error || "所选图片均无法下载，请确认页面加载完成后重试。",
+      };
+    }
+    return {
+      ok: true,
+      files: readyFiles,
+      failedItems,
+      stats: { ...stats, totalFiles: readyFiles.length },
+    };
+  } finally {
+    activeImportCancels.delete(importId);
+  }
+}
+
+async function runImportBatch(request) {
+  const {
+    importId = `imp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    items = [],
+    targetKind: rawKind = "replica",
+    slot = "reference",
+    sourceUrl = "",
+    sourceTitle = "",
+    sourceSite = "",
+    productMeta = null,
+    splitTallImages = false,
+    maxOutputCount = 20,
+    preferredWorkspaceTabId = null,
+    activeTabId = null,
+  } = request || {};
+
+  const targetKind = normalizeTargetKind(rawKind);
+  const targetDef = COMMERCE_TARGETS[targetKind];
+  const cleanSlot = slotMetaForTarget(targetKind, normalizeTargetSlot(slot)).slot;
+  if (!Array.isArray(items) || !items.length) {
+    return { ok: false, error: "请先选择至少一张图片。" };
+  }
+
+  const settings = await getSettings();
+  const controller = new AbortController();
+  activeImportCancels.set(importId, controller);
+
+  const emitProgress = (payload) => {
+    chrome.runtime.sendMessage({
+      type: MSG.BG_IMPORT_PROGRESS,
+      payload: { importId, ...payload },
+    }).catch(() => {});
+  };
+
+  try {
+    const { aborted, readyFiles, failedItems, stats } = await extractAndNormalizeItems({
+      importId,
+      items,
+      sourceUrl,
+      sourceSite,
+      splitTallImages,
+      maxOutputCount: Math.min(20, Number(maxOutputCount) || 20),
+      forceNonWebp: Boolean(targetDef?.forceNonWebp),
+      preferHighRes: settings.preferHighRes !== false,
+      controller,
+      emitProgress,
+    });
+
+    if (aborted) {
       return { ok: false, aborted: true, error: "已取消导入。" };
     }
-
-    const readyFiles = perItemOutputs.flat().filter(Boolean).slice(0, outputCap);
     if (!readyFiles.length) {
       return {
         ok: false,
@@ -662,13 +793,10 @@ async function runImportBatch(request) {
       failedItems,
       stats: { ...stats, totalFiles: readyFiles.length },
       needsWorkspaceBinding: true,
-      message: `已提取并暂存 ${readyFiles.length} 张图片。请打开你的工作台页面并点击顶部「绑定此站」，即可一键续传。`,
+      message: `已提取并暂存 ${readyFiles.length} 张图片。请打开你的工作台页面后点击「继续导入」。`,
     };
   } finally {
     activeImportCancels.delete(importId);
-    for (const ruleId of activeRuleIds) {
-      await clearTemporaryRefererRule(ruleId);
-    }
   }
 }
 
@@ -792,17 +920,151 @@ async function scanActiveTab(explicitTabId = null) {
   }
 }
 
+async function startAreaCapture(explicitTabId = null) {
+  let tab = null;
+  if (explicitTabId) {
+    tab = await chrome.tabs.get(explicitTabId).catch(() => null);
+  } else {
+    const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+    tab = active || null;
+  }
+  if (!tab?.id || !isHttpUrl(tab.url)) {
+    return { ok: false, error: "当前标签页不支持区域截屏（请切到普通网页）。" };
+  }
+  if (await isOwnWorkspaceTab(tab)) {
+    return { ok: false, error: "当前在工作台页面，请切到需要采图的外部网页后再使用区域截屏。" };
+  }
+
+  let screenshotDataUrl = "";
+  try {
+    if (!tab.active) {
+      await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    screenshotDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+  } catch (error) {
+    const msg = String(error?.message || "");
+    if (/permission|activeTab|<all_urls>|Cannot access/i.test(msg)) {
+      return {
+        ok: false,
+        needsCapturePermission: true,
+        error: "切页后截屏需授权：再点一次「截屏」开启跨页截屏，或在网页右键「框选区域截屏」/ 按 Alt+Shift+X 免授权直截。",
+      };
+    }
+    return { ok: false, error: msg || "无法捕获当前页面画面，请先点击左侧网页后重试。" };
+  }
+
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: ["content/area-capture.js"],
+    });
+    const selection = await chrome.tabs.sendMessage(tab.id, {
+      type: MSG.EXT_START_AREA_CAPTURE,
+      payload: { screenshotDataUrl },
+    });
+    if (!selection?.ok || !selection.rect) {
+      return { ok: false, cancelled: Boolean(selection?.cancelled), error: selection?.error || "" };
+    }
+    const cropped = await cropImageViaOffscreen(screenshotDataUrl, selection.rect);
+    const site = detectSite(tab.url);
+    return {
+      ok: true,
+      item: {
+        id: `cap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        url: cropped.dataUrl,
+        fallbackUrl: cropped.dataUrl,
+        previewUrl: cropped.dataUrl,
+        inlineBase64: cropped.base64,
+        mime: cropped.mime,
+        width: cropped.width,
+        height: cropped.height,
+        size: cropped.size,
+        group: "main",
+        isCapture: true,
+        alt: "区域截图",
+        sourceUrl: tab.url,
+        sourceSite: `${site.name.split(" / ")[0]}截图`,
+        order: -Date.now(),
+      },
+    };
+  } catch (error) {
+    const msg = String(error?.message || "");
+    if (/permission|activeTab|<all_urls>|Cannot access/i.test(msg)) {
+      return {
+        ok: false,
+        needsCapturePermission: true,
+        error: "切页后截屏需授权：再点一次「截屏」开启跨页截屏，或在网页右键「框选区域截屏」/ 按 Alt+Shift+X 免授权直截。",
+      };
+    }
+    return { ok: false, error: msg || "区域截屏失败，请刷新当前网页后重试。" };
+  }
+}
+
+async function appendSessionCapturedItem(tabId, item) {
+  if (!tabId || !item) return;
+  const key = `captured_items_${tabId}`;
+  try {
+    const data = await chrome.storage.session.get(key);
+    const prev = Array.isArray(data?.[key]) ? data[key] : [];
+    const next = [item, ...prev.filter((it) => it?.id !== item.id)].slice(0, 6);
+    await chrome.storage.session.set({ [key]: next });
+  } catch {
+    // Session storage quota exceeded for very large captures; sidepanel message still delivers live item
+  }
+}
+
+async function getSessionCapturedItems(tabId) {
+  if (!tabId) return [];
+  const key = `captured_items_${tabId}`;
+  try {
+    const data = await chrome.storage.session.get(key);
+    return Array.isArray(data?.[key]) ? data[key] : [];
+  } catch {
+    return [];
+  }
+}
+
+async function runAreaCaptureAndNotify(tabId = null) {
+  const res = await startAreaCapture(tabId);
+  if (res?.ok && res.item) {
+    const targetTabId = tabId || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id || null;
+    if (targetTabId) {
+      await appendSessionCapturedItem(targetTabId, res.item);
+    }
+    chrome.runtime.sendMessage({
+      type: MSG.BG_AREA_CAPTURED,
+      payload: { tabId: targetTabId, item: res.item },
+    }).catch(() => {});
+  }
+  return res;
+}
+
 // ---- Context Menus ----
 
 function setupContextMenus() {
   if (!chrome.contextMenus) return;
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
+      id: "gs-area-capture",
+      title: "框选网页区域截屏（Gleam Star）",
+      contexts: ["page", "image", "video", "frame"],
+    });
+    chrome.contextMenus.create({
       id: "gs-send-image-root",
-      title: "发送图片到 Gleam Star 参考图",
+      title: "发送图片到 Gleam Star",
       contexts: ["image"],
     });
+    const separatorBefore = new Set(["workshop_translate", "canvas"]);
     for (const kind of COMMERCE_TARGET_ORDER) {
+      if (separatorBefore.has(kind)) {
+        chrome.contextMenus.create({
+          id: `gs-sep-${kind}`,
+          parentId: "gs-send-image-root",
+          type: "separator",
+          contexts: ["image"],
+        });
+      }
       const target = COMMERCE_TARGETS[kind];
       chrome.contextMenus.create({
         id: `gs-send-image-${kind}`,
@@ -816,6 +1078,10 @@ function setupContextMenus() {
 
 chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
   const menuId = String(info.menuItemId || "");
+  if (menuId === "gs-area-capture") {
+    await runAreaCaptureAndNotify(tab?.id || null);
+    return;
+  }
   if (!menuId.startsWith("gs-send-image-")) return;
   if (await isOwnWorkspaceTab(tab)) return;
   const kind = normalizeTargetKind(menuId.replace("gs-send-image-", ""));
@@ -841,6 +1107,12 @@ chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
   });
 });
 
+chrome.commands?.onCommand?.addListener(async (command, tab) => {
+  if (command === "area-capture") {
+    await runAreaCaptureAndNotify(tab?.id || null);
+  }
+});
+
 // ---- Lifecycle ----
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -862,7 +1134,7 @@ chrome.runtime.onStartup?.addListener(async () => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   workspaceTabs.delete(tabId);
-  chrome.storage.session.remove(`capture_session_${tabId}`).catch(() => {});
+  chrome.storage.session.remove([`capture_session_${tabId}`, `captured_items_${tabId}`]).catch(() => {});
 });
 
 // ---- Message Router ----
@@ -949,14 +1221,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // 2. Messages from Side Panel
   if (message.type === MSG.BG_GET_CONTEXT) {
     (async () => {
+      const requestedWindowId = Number(message.payload?.windowId || 0) || null;
+      const tabQuery = requestedWindowId
+        ? { active: true, windowId: requestedWindowId }
+        : { active: true, currentWindow: true };
       const [settings, workspaces, pendingTransfers, activeTabs] = await Promise.all([
         getSettings(),
         discoverWorkspaceTabs(),
         listPendingTransfers(),
-        chrome.tabs.query({ active: true, currentWindow: true }),
+        chrome.tabs.query(tabQuery),
       ]);
       const activeTab = activeTabs[0] || null;
-      const session = activeTab?.id ? await getCaptureSession(activeTab.id) : null;
+      const [session, capturedItems] = activeTab?.id
+        ? await Promise.all([getCaptureSession(activeTab.id), getSessionCapturedItems(activeTab.id)])
+        : [null, []];
       sendResponse({
         ok: true,
         settings,
@@ -966,6 +1244,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           ? { id: activeTab.id, url: activeTab.url || "", title: activeTab.title || "" }
           : null,
         session,
+        capturedItems,
       });
     })().catch((error) => sendResponse({ ok: false, error: error?.message || "读取状态失败" }));
     return true;
@@ -1022,6 +1301,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     runImportBatch(message.payload || {})
       .then((res) => sendResponse(res))
       .catch((error) => sendResponse({ ok: false, error: error?.message || "导入失败" }));
+    return true;
+  }
+
+  if (message.type === MSG.BG_PREPARE_DOWNLOAD_FILES) {
+    prepareDownloadFiles(message.payload || {})
+      .then((res) => sendResponse(res))
+      .catch((error) => sendResponse({ ok: false, error: error?.message || "准备下载失败" }));
+    return true;
+  }
+
+  if (message.type === MSG.BG_START_AREA_CAPTURE) {
+    startAreaCapture(message.payload?.tabId || null)
+      .then((res) => sendResponse(res))
+      .catch((error) => sendResponse({ ok: false, error: error?.message || "区域截屏失败" }));
     return true;
   }
 

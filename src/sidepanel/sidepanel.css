@@ -694,6 +694,7 @@ html, body {
 }
 
 .sp-mini-tag.tall { background: rgba(254, 243, 199, 0.94); color: #92400e; }
+.sp-mini-tag.capture { background: rgba(219, 234, 254, 0.96); color: #1d4ed8; }
 .sp-mini-tag.site { background: rgba(237, 233, 254, 0.94); color: #5b21b6; max-width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .sp-reorder-bar {
@@ -814,6 +815,24 @@ html, body {
 }
 
 .sp-btn-soft:hover:not(:disabled) { background: #e2e8f0; }
+
+.sp-btn-icon {
+  width: 36px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.sp-tool-capture {
+  border-color: #bfdbfe;
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-ink);
+  font-weight: 500;
+}
+
+.sp-tool-capture:hover:not(:disabled) {
+  border-color: #93c5fd;
+  background: #dbeafe;
+}
 
 /* Modals */
 .sp-modal {

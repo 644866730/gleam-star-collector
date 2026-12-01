@@ -52,6 +52,16 @@
             <option value="non_entity">非实体套图</option>
             <option value="try_on">服饰穿戴</option>
           </optgroup>
+          <optgroup label="精修与工具">
+            <option value="workshop_translate">图片翻译</option>
+            <option value="tool_layer_split">图片转 PSD</option>
+            <option value="tool_cutout">透明抠图</option>
+            <option value="tool_superscale">高清放大</option>
+          </optgroup>
+          <optgroup label="画布与视频">
+            <option value="canvas">无限画布</option>
+            <option value="video">视频生成</option>
+          </optgroup>
         </select>
         <div id="slotSegGroup" class="sp-seg" role="group" aria-label="导入位置">
           <button id="btnSlotReference" type="button" class="sp-seg-btn active" data-slot="reference">参考图</button>
@@ -82,6 +92,13 @@
             <span id="siteDotBadge" class="sp-site-tag">网页</span>
             <button id="btnRescan" type="button" class="sp-tool-btn" title="重新扫描当前页面">刷新</button>
             <button id="btnAutoScroll" type="button" class="sp-tool-btn" title="自动平滑滚屏触发详情图懒加载">加载详情</button>
+            <button id="btnAreaCapture" type="button" class="sp-tool-btn sp-tool-capture" title="框选网页任意区域截取高清图（可截取视频帧或防盗链图片）">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 2v14a2 2 0 0 0 2 2h14"></path>
+                <path d="M18 22V8a2 2 0 0 0-2-2H2"></path>
+              </svg>
+              <span>截屏</span>
+            </button>
           </div>
           <div class="sp-actions-right">
             <button id="btnToggleFilter" type="button" class="sp-tool-btn" title="按尺寸、比例与清晰度筛选">
@@ -138,6 +155,13 @@
           <div id="progressBar" class="sp-progress-bar"></div>
         </div>
         <div class="sp-footer-bar">
+          <button id="btnDownloadLocal" type="button" class="sp-btn sp-btn-soft sp-btn-icon" hidden title="下载所选高清原图到本地（多张自动打包 ZIP）" aria-label="下载高清原图到本地">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+          </button>
           <button id="btnAddToBasket" type="button" class="sp-btn sp-btn-soft" hidden title="加入跨页采图篮，继续逛其他页面一起导入">
             + 采图篮
           </button>
@@ -207,21 +231,21 @@
                 <span class="sp-step-num">1</span>
                 <div class="sp-step-content">
                   <strong>选择要导入的功能</strong>
-                  <p>在顶部「导入到」下拉框中，可选择<b>普通图片生成</b>（作为生图参考图），或选择<b>爆款图复刻 / 商品主图 / 详情页 / 非实体 / 服饰穿戴</b>，并按需切换「参考图 / 商品原图」。</p>
+                  <p>在顶部「导入到」下拉框中，可选择<b>普通图片生成</b>、<b>电商套图</b>、<b>图片翻译 / 图片转 PSD / 抠图 / 高清放大</b>，以及<b>无限画布 / 视频生成</b>。</p>
                 </div>
               </li>
               <li class="sp-guide-step">
                 <span class="sp-step-num">2</span>
                 <div class="sp-step-content">
-                  <strong>在商品或笔记页勾选图片</strong>
-                  <p>打开淘宝、1688、京东、拼多多、抖音商城、美团、小红书、快手、得物等页面后自动扫图，点击卡片勾选；详情图未加载出时点<b>「加载详情」</b>自动滚屏抓取。</p>
+                  <strong>勾选页面图片或框选截屏</strong>
+                  <p>打开商品或笔记页后自动扫图，点击卡片勾选；详情图未加载点<b>「加载详情」</b>；视频画面或防盗链图片可点<b>「截屏」</b>、右键页面或按 <b>Alt+Shift+X</b> 直接框选截取。</p>
                 </div>
               </li>
               <li class="sp-guide-step">
                 <span class="sp-step-num">3</span>
                 <div class="sp-step-content">
-                  <strong>一键导入或跨页汇总</strong>
-                  <p>点底部蓝色按钮即可直接回传到 Gleam Star 工作台。想逛多个页面凑齐素材，先点<b>「+ 采图篮」</b>暂存，最后一次性导入。</p>
+                  <strong>一键导入、跨页汇总或存本地</strong>
+                  <p>点底部蓝色按钮一键回传工作台；想逛多页凑图可先点<b>「+ 采图篮」</b>；点左下角<b>下载图标</b>可将所选高清原图直接打包存本地。</p>
                 </div>
               </li>
             </ol>
@@ -229,10 +253,10 @@
             <div class="sp-guide-tips">
               <div class="sp-guide-tips-title">实用技巧</div>
               <ul>
-                <li><b>右键秒传单图</b>：在任意网页图片上右键 →「发送图片到 Gleam Star 参考图」。</li>
-                <li><b>长图自动拆屏</b>：选中超长详情图后，底部可一键勾选「按屏自动切分」。</li>
-                <li><b>自动避开本站</b>：切回 Gleam Star 工作台时自动停止采图，不会误采生成图。</li>
-                <li><b>隐私与安全</b>：所有图片均在本地提取，不读取或上传任何第三方密码与 Cookie。</li>
+                <li><b>右键单图直达</b>：在任意网页图片上右键 →「发送图片到 Gleam Star」直达生图、翻译、转 PSD 等功能。</li>
+                <li><b>长图自动拆屏</b>：选中超长详情图后，底部可勾选「按屏自动切分」，导入或下载都会自动拆屏。</li>
+                <li><b>自动避开工作台</b>：切回工作台页面时自动暂停采图，不会误采自己生成的作品。</li>
+                <li><b>隐私与安全</b>：所有图片与截图均在本地处理，不读取或上传任何第三方密码与 Cookie。</li>
               </ul>
             </div>
           </div>

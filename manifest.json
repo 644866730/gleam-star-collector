@@ -93,9 +93,18 @@
     "http://localhost/*"
   ],
   "optional_host_permissions": [
+    "<all_urls>",
     "https://*/*",
     "http://*/*"
   ],
+  "commands": {
+    "area-capture": {
+      "suggested_key": {
+        "default": "Alt+Shift+X"
+      },
+      "description": "框选网页区域截屏采集"
+    }
+  },
   "content_scripts": [
     {
       "matches": [
