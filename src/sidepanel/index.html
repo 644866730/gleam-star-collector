@@ -231,7 +231,7 @@
       <div id="guideModal" class="sp-modal" hidden role="dialog" aria-modal="true" aria-labelledby="guideTitle">
         <div class="sp-modal-card sp-guide-card">
           <div class="sp-modal-head">
-            <h2 id="guideTitle">快速使用教程</h2>
+            <h2 id="guideTitle">快速使用说明与教程</h2>
             <button id="btnCloseGuide" type="button" class="sp-icon-btn" aria-label="关闭教程">✕</button>
           </div>
           <div class="sp-modal-body sp-guide-body">
@@ -239,33 +239,59 @@
               <li class="sp-guide-step">
                 <span class="sp-step-num">1</span>
                 <div class="sp-step-content">
-                  <strong>选择要导入的功能</strong>
-                  <p>在顶部「导入到」下拉框中，可按 5 大分类选择<b>通用与画布</b>、<b>电商套图</b>、<b>商品图工坊</b>（支持参考图/原图）、<b>批量处理</b>与<b>高级工具</b>；多图导入无限画布会自动合并成整齐图组。</p>
+                  <strong>选择功能分类与导入位置</strong>
+                  <p>在顶部「导入到」选择目标（共 <b>5 大类 19 项</b>），按需切换槽位（如参考图 / 原图 / 待处理 / 首尾帧）。打开工作台后会自动连接，无需手动配置。</p>
                 </div>
               </li>
               <li class="sp-guide-step">
                 <span class="sp-step-num">2</span>
                 <div class="sp-step-content">
-                  <strong>勾选页面图片或框选截屏</strong>
-                  <p>打开商品或笔记页后自动扫图，点击卡片勾选；详情图未加载点<b>「加载详情」</b>；视频画面或防盗链图片可点<b>「截屏」</b>、右键页面或按 <b>Alt+Shift+X</b> 直接框选截取。</p>
+                  <strong>自动扫图、滚屏抓详情或框选截屏</strong>
+                  <p>进入商品/笔记页自动提取高清图，点卡片勾选；详情图未出点<b>「加载详情」</b>；视频帧或防盗链画面点<b>「截屏」</b>、右键网页或按 <kbd>Alt+Shift+X</kbd> 框选。</p>
                 </div>
               </li>
               <li class="sp-guide-step">
                 <span class="sp-step-num">3</span>
                 <div class="sp-step-content">
-                  <strong>一键导入、跨页汇总或存本地</strong>
-                  <p>点底部蓝色按钮一键回传工作台；想逛多页凑图可先点<b>「+ 采图篮」</b>；点左下角<b>下载图标</b>可将所选高清原图直接打包存本地。</p>
+                  <strong>一键回传、采图篮凑图或打包下载</strong>
+                  <p>点底部蓝钮直达工作台；逛多页凑图可先点<b>「+ 采图篮」</b>再统一导入；点左下角<b>下载图标</b>可保存原图，多张自动打包成 <b>ZIP</b>。</p>
                 </div>
               </li>
             </ol>
 
+            <div class="sp-guide-cats">
+              <div class="sp-guide-section-title">5 大功能分类速查</div>
+              <div class="sp-guide-cat-list">
+                <div class="sp-guide-cat-item">
+                  <span class="sp-cat-tag">通用与画布</span>
+                  <span>普通生图、<b>无限画布</b>（多图自动合为整齐图组）、视频生成（首尾帧/参考图）</span>
+                </div>
+                <div class="sp-guide-cat-item">
+                  <span class="sp-cat-tag">电商套图</span>
+                  <span>爆款复刻、商品主图、详情页、非实体套图、服饰穿戴（双槽位）</span>
+                </div>
+                <div class="sp-guide-cat-item">
+                  <span class="sp-cat-tag">商品图工坊</span>
+                  <span>买家秀、细节图、卖点图、代言图、营销主图（默认导参考图，可切原图）、图片翻译</span>
+                </div>
+                <div class="sp-guide-cat-item">
+                  <span class="sp-cat-tag">批量处理</span>
+                  <span>多图同一处理、单图不同处理（默认导待处理图，可切风格参考图）</span>
+                </div>
+                <div class="sp-guide-cat-item">
+                  <span class="sp-cat-tag">高级工具</span>
+                  <span>图片转 PSD、透明抠图、高清放大（自动转兼容格式）</span>
+                </div>
+              </div>
+            </div>
+
             <div class="sp-guide-tips">
               <div class="sp-guide-tips-title">实用技巧</div>
               <ul>
-                <li><b>右键单图直达</b>：在任意网页图片上右键 →「发送图片到 Gleam Star」直达生图、翻译、转 PSD 等功能。</li>
-                <li><b>长图自动拆屏</b>：选中超长详情图后，底部可勾选「按屏自动切分」，导入或下载都会自动拆屏。</li>
-                <li><b>自动避开工作台</b>：切回工作台页面时自动暂停采图，不会误采自己生成的作品。</li>
-                <li><b>隐私与安全</b>：所有图片与截图均在本地处理，不读取或上传任何第三方密码与 Cookie。</li>
+                <li><b>右键秒传与免授权截屏</b>：图片右键 →「发送图片到 Gleam Star」按 5 类直达；网页右键 →「框选网页区域截屏」随时截取任意区域。</li>
+                <li><b>长图按屏拆图</b>：选中超长详情图后底部勾选「按屏自动切分」，导入工作台或打包下载均自动拆屏。</li>
+                <li><b>智能防误采与留空标题</b>：切回工作台自动暂停采图，导入不覆盖商品名称，方便填写自己的商品信息。</li>
+                <li><b>纯本地处理</b>：图片转码、截图与 ZIP 打包均在本地完成，不读取第三方密码与 Cookie。</li>
               </ul>
             </div>
           </div>

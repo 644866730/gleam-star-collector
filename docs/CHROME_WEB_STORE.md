@@ -54,21 +54,21 @@ Chrome Web Store 对每一项权限都会要求填写英文（或清晰英文+�
 - **`activeTab`**  
   Used to read the active tab's URL/title and inject the read-only image scanner only when the user opens the Side Panel or triggers a scan/import action.
 - **`scripting`**  
-  Used to inject the on-demand image extraction script (`content/extractor.js`) into the user's active tab and dynamically register the same-origin receiver bridge (`content/gleam-bridge.js`) on custom Gleam Star workspace domains explicitly bound by the user.
+  Used to inject the on-demand image extraction script (`content/extractor.js`) or area screenshot cropper (`content/area-capture.js`) into the user's active tab and dynamically register the same-origin receiver bridge (`content/gleam-bridge.js`) on custom Gleam Star workspace domains explicitly bound by the user.
 - **`sidePanel`**  
   Displays the extension's main image-picking interface inside Chrome's native right-hand Side Panel so users can browse product pages without obstruction.
 - **`tabs`**  
-  Used to detect open Gleam Star workspace tabs for direct local file delivery, optionally focus the workspace tab after import, and update the Side Panel when the user switches tabs. No browsing history is logged or sent externally.
+  Used to detect open Gleam Star workspace tabs for direct local file delivery, optionally focus the workspace tab for import, and update the Side Panel when the user switches tabs. No browsing history is logged or sent externally.
 - **`storage`**  
-  Stores user preferences (high-res preference, auto-switch, long-image slicing, dismissed onboarding tip, bound workspace origins) in `chrome.storage.local` and the temporary cross-page capture basket in `chrome.storage.session`.
+  Stores user preferences (high-res preference, auto-switch, long-image slicing, dismissed onboarding tip, bound workspace origins) in `chrome.storage.local` and temporary cross-page basket / area capture items in `chrome.storage.session`.
 - **`contextMenus`**  
-  Adds a right-click context menu item on images so users can send a single image directly to a selected Gleam Star workflow slot.
+  Adds grouped right-click menu items to send a single image directly to Gleam Star workflows (across 5 categories) or trigger area screenshot capture.
 - **`offscreen`**  
-  Uses a Manifest V3 Offscreen Document (`OffscreenCanvas`) to convert downloaded images (such as AVIF or animated formats) into static PNG/JPG/WebP and optionally slice ultra-tall product detail images locally on the user's device.
+  Uses a Manifest V3 Offscreen Document (`OffscreenCanvas`) to convert downloaded images (such as AVIF or animated formats) into static PNG/JPG/WebP, crop user-selected area captures, and optionally slice ultra-tall product detail images locally on the user's device.
 - **`declarativeNetRequestWithHostAccess`**  
   Temporarily attaches session-scoped `Referer` headers (`tabIds: [-1]`) strictly while downloading user-selected images from e-commerce CDNs that enforce hotlink protection; rules are removed immediately after the download completes.
 - **`host_permissions` / `optional_host_permissions`**  
-  Pre-configured host permissions cover major e-commerce websites/CDNs and supported workspace domains (`https://gleamstar.online/*` and `https://*.gleamstar.online/*`) so users get zero-config workspace delivery and seamless image fetching without repetitive prompts. Optional host permissions allow users to capture images from independent websites or bind another custom workspace domain only upon explicit user consent.
+  Pre-configured host permissions cover major e-commerce websites/CDNs and supported workspace domains (`https://gleamstar.online/*` and `https://*.gleamstar.online/*`) so users get zero-config workspace delivery and seamless image fetching without repetitive prompts. Optional host permissions allow users to enable cross-tab area capture, capture images from independent websites, or bind another custom workspace domain only upon explicit user consent.
 
 ### 3. Remote Code（远程代码声明）
 - 选择：**`No, I am not using remote code`**
