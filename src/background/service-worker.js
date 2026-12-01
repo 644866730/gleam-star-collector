@@ -728,8 +728,15 @@ async function runImportBatch(request) {
     };
 
     if (targetTab && targetTab.state?.authenticated) {
+      if (settings.autoSwitchToWorkspace !== false && targetKind === "canvas") {
+        await chrome.tabs.update(targetTab.tabId, { active: true }).catch(() => {});
+        const tabInfo = await chrome.tabs.get(targetTab.tabId).catch(() => null);
+        if (tabInfo?.windowId) {
+          await chrome.windows.update(tabInfo.windowId, { focused: true }).catch(() => {});
+        }
+      }
       const ack = await deliverFilesToTab(targetTab.tabId, transferMeta, readyFiles, emitProgress);
-      if (settings.autoSwitchToWorkspace !== false) {
+      if (settings.autoSwitchToWorkspace !== false && targetKind !== "canvas") {
         await chrome.tabs.update(targetTab.tabId, { active: true }).catch(() => {});
         const tabInfo = await chrome.tabs.get(targetTab.tabId).catch(() => null);
         if (tabInfo?.windowId) {
