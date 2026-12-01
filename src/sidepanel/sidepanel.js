@@ -3,6 +3,7 @@ import {
   MSG,
   classifyAspectBucket,
   collectOriginPatternsFromUrls,
+  defaultSlotForTarget,
   isHttpUrl,
   isOwnGleamStarHost,
   isWorkspaceOriginAllowed,
@@ -291,9 +292,13 @@ function shortSlotName(kind, slot) {
   if (kind === "video") {
     return slot === "product" ? "参考图" : "首尾帧";
   }
+  if (kind === "batch_same" || kind === "batch_varied") {
+    return slot === "product" ? "待处理" : "参考图";
+  }
   if (slot === "product") {
     if (kind === "try_on") return "服装图";
     if (kind === "non_entity") return "样张图";
+    if (kind.startsWith("workshop_")) return "原图";
     return "商品原图";
   }
   if (kind === "try_on") return "模特图";
@@ -988,8 +993,12 @@ async function refreshContext({ autoDetectTarget = false, skipGrid = false } = {
       state.targetSlot = slotMetaForTarget(state.targetKind, normalizeTargetSlot(state.session.slot)).slot;
       if (state.session.sourceTabId) state.selectedWorkspaceTabId = state.session.sourceTabId;
     } else if (currentWorkspace()?.state?.activeKind) {
-      state.targetKind = normalizeTargetKind(currentWorkspace().state.activeKind);
-      state.targetSlot = slotMetaForTarget(state.targetKind, state.targetSlot).slot;
+      const nextKind = normalizeTargetKind(currentWorkspace().state.activeKind);
+      const kindChanged = nextKind !== state.targetKind;
+      state.targetKind = nextKind;
+      state.targetSlot = kindChanged
+        ? defaultSlotForTarget(nextKind)
+        : slotMetaForTarget(nextKind, state.targetSlot).slot;
     }
   }
   if (skipGrid) {
@@ -1177,8 +1186,12 @@ els.btnWorkspacePill.addEventListener("click", () => {
 });
 
 els.targetKindSelect.addEventListener("change", () => {
-  state.targetKind = normalizeTargetKind(els.targetKindSelect.value);
-  state.targetSlot = slotMetaForTarget(state.targetKind, state.targetSlot).slot;
+  const nextKind = normalizeTargetKind(els.targetKindSelect.value);
+  const kindChanged = nextKind !== state.targetKind;
+  state.targetKind = nextKind;
+  state.targetSlot = kindChanged
+    ? defaultSlotForTarget(nextKind)
+    : slotMetaForTarget(nextKind, state.targetSlot).slot;
   trimSelectionToSlotCapacity();
   setError("");
   renderAll();

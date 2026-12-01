@@ -1,8 +1,9 @@
 import {
   COMMERCE_TARGETS,
-  COMMERCE_TARGET_ORDER,
+  COMMERCE_TARGET_GROUPS,
   EXTENSION_PROTOCOL_VERSION,
   MSG,
+  defaultSlotForTarget,
   extensionForMime,
   isBuiltinWorkspaceOrigin,
   isHttpUrl,
@@ -1055,23 +1056,25 @@ function setupContextMenus() {
       title: "发送图片到 Gleam Star",
       contexts: ["image"],
     });
-    const separatorBefore = new Set(["workshop_translate", "canvas"]);
-    for (const kind of COMMERCE_TARGET_ORDER) {
-      if (separatorBefore.has(kind)) {
+    for (const group of COMMERCE_TARGET_GROUPS) {
+      const groupId = `gs-group-${group.id}`;
+      chrome.contextMenus.create({
+        id: groupId,
+        parentId: "gs-send-image-root",
+        title: group.label,
+        contexts: ["image"],
+      });
+      for (const kind of group.targets) {
+        const target = COMMERCE_TARGETS[kind];
+        const defSlot = defaultSlotForTarget(kind);
+        const slotMeta = slotMetaForTarget(kind, defSlot);
         chrome.contextMenus.create({
-          id: `gs-sep-${kind}`,
-          parentId: "gs-send-image-root",
-          type: "separator",
+          id: `gs-send-image-${kind}`,
+          parentId: groupId,
+          title: `${target.label}（${slotMeta.slotLabel}）`,
           contexts: ["image"],
         });
       }
-      const target = COMMERCE_TARGETS[kind];
-      chrome.contextMenus.create({
-        id: `gs-send-image-${kind}`,
-        parentId: "gs-send-image-root",
-        title: `${target.label}（${target.slotLabel}）`,
-        contexts: ["image"],
-      });
     }
   });
 }
@@ -1099,7 +1102,7 @@ chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
       },
     ],
     targetKind: kind,
-    slot: "reference",
+    slot: defaultSlotForTarget(kind),
     sourceUrl: tab?.url || info.pageUrl || "",
     sourceTitle: tab?.title || "",
     sourceSite: site.name,

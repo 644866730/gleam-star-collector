@@ -7,9 +7,12 @@ export const MAX_SINGLE_IMAGE_BYTES = 10 * 1024 * 1024;
 export const TARGET_IMAGE_BYTES = 8 * 1024 * 1024;
 
 export const COMMERCE_TARGETS = Object.freeze({
+  // 1. 通用与画布
   generate: Object.freeze({
     kind: "generate",
+    group: "general",
     slot: "reference",
+    defaultSlot: "reference",
     label: "普通图片生成",
     shortLabel: "普通生图",
     slotLabel: "生图参考图",
@@ -20,9 +23,43 @@ export const COMMERCE_TARGETS = Object.freeze({
     supportsProductText: false,
     description: "作为聊天生图 / 图片修改的参考图",
   }),
+  canvas: Object.freeze({
+    kind: "canvas",
+    group: "general",
+    slot: "reference",
+    defaultSlot: "reference",
+    label: "无限画布",
+    shortLabel: "无限画布",
+    slotLabel: "画布素材",
+    defaultLimit: 20,
+    supportsProductSlot: false,
+    productSlotLabel: "",
+    defaultProductLimit: 0,
+    supportsProductText: false,
+    description: "单张直接入画布，多张自动合并为规范排列的图片图组",
+  }),
+  video: Object.freeze({
+    kind: "video",
+    group: "general",
+    slot: "reference",
+    defaultSlot: "reference",
+    label: "视频生成",
+    shortLabel: "视频生成",
+    slotLabel: "首尾帧",
+    defaultLimit: 2,
+    supportsProductSlot: true,
+    productSlotLabel: "视频参考图",
+    defaultProductLimit: 9,
+    supportsProductText: false,
+    description: "作为图生视频的首帧/尾帧或参考图素材",
+  }),
+
+  // 2. 电商套图
   replica: Object.freeze({
     kind: "replica",
+    group: "ecommerce",
     slot: "reference",
+    defaultSlot: "reference",
     label: "爆款图复刻",
     shortLabel: "爆款复刻",
     slotLabel: "爆款参考图",
@@ -35,7 +72,9 @@ export const COMMERCE_TARGETS = Object.freeze({
   }),
   main: Object.freeze({
     kind: "main",
+    group: "ecommerce",
     slot: "reference",
+    defaultSlot: "reference",
     label: "商品主图",
     shortLabel: "商品主图",
     slotLabel: "风格参考图",
@@ -48,7 +87,9 @@ export const COMMERCE_TARGETS = Object.freeze({
   }),
   detail: Object.freeze({
     kind: "detail",
+    group: "ecommerce",
     slot: "reference",
+    defaultSlot: "reference",
     label: "商品详情页",
     shortLabel: "详情页",
     slotLabel: "设计参考图",
@@ -61,7 +102,9 @@ export const COMMERCE_TARGETS = Object.freeze({
   }),
   non_entity: Object.freeze({
     kind: "non_entity",
+    group: "ecommerce",
     slot: "reference",
+    defaultSlot: "reference",
     label: "非实体套图",
     shortLabel: "非实体",
     slotLabel: "风格参考图",
@@ -74,7 +117,9 @@ export const COMMERCE_TARGETS = Object.freeze({
   }),
   try_on: Object.freeze({
     kind: "try_on",
+    group: "ecommerce",
     slot: "reference",
+    defaultSlot: "reference",
     label: "服饰穿戴",
     shortLabel: "服饰穿戴",
     slotLabel: "模特图片",
@@ -85,9 +130,88 @@ export const COMMERCE_TARGETS = Object.freeze({
     supportsProductText: false,
     description: "导入模特图（自动切上传模特）或服装搭配图",
   }),
+
+  // 3. 商品图工坊
+  workshop_buyer: Object.freeze({
+    kind: "workshop_buyer",
+    group: "workshop",
+    slot: "reference",
+    defaultSlot: "reference",
+    label: "一键买家秀",
+    shortLabel: "买家秀",
+    slotLabel: "工坊参考图",
+    defaultLimit: 1,
+    supportsProductSlot: true,
+    productSlotLabel: "商品原图",
+    defaultProductLimit: 1,
+    supportsProductText: false,
+    description: "导入商品图工坊「一键买家秀」的参考图或商品原图",
+  }),
+  workshop_detail: Object.freeze({
+    kind: "workshop_detail",
+    group: "workshop",
+    slot: "reference",
+    defaultSlot: "reference",
+    label: "一键细节图",
+    shortLabel: "细节图",
+    slotLabel: "工坊参考图",
+    defaultLimit: 1,
+    supportsProductSlot: true,
+    productSlotLabel: "商品原图",
+    defaultProductLimit: 1,
+    supportsProductText: false,
+    description: "导入商品图工坊「一键细节图」的参考图或商品原图",
+  }),
+  workshop_selling: Object.freeze({
+    kind: "workshop_selling",
+    group: "workshop",
+    slot: "reference",
+    defaultSlot: "reference",
+    label: "一键卖点图",
+    shortLabel: "卖点图",
+    slotLabel: "工坊参考图",
+    defaultLimit: 1,
+    supportsProductSlot: true,
+    productSlotLabel: "商品原图",
+    defaultProductLimit: 1,
+    supportsProductText: false,
+    description: "导入商品图工坊「一键卖点图」的参考图或商品原图",
+  }),
+  workshop_endorsement: Object.freeze({
+    kind: "workshop_endorsement",
+    group: "workshop",
+    slot: "reference",
+    defaultSlot: "reference",
+    label: "一键代言图",
+    shortLabel: "代言图",
+    slotLabel: "工坊参考图",
+    defaultLimit: 1,
+    supportsProductSlot: true,
+    productSlotLabel: "商品原图",
+    defaultProductLimit: 1,
+    supportsProductText: false,
+    description: "导入商品图工坊「一键代言图」的参考图或商品原图",
+  }),
+  workshop_marketing: Object.freeze({
+    kind: "workshop_marketing",
+    group: "workshop",
+    slot: "reference",
+    defaultSlot: "reference",
+    label: "一键营销主图",
+    shortLabel: "营销主图",
+    slotLabel: "工坊参考图",
+    defaultLimit: 1,
+    supportsProductSlot: true,
+    productSlotLabel: "商品原图",
+    defaultProductLimit: 1,
+    supportsProductText: false,
+    description: "导入商品图工坊「一键营销主图」的参考图或商品原图",
+  }),
   workshop_translate: Object.freeze({
     kind: "workshop_translate",
+    group: "workshop",
     slot: "reference",
+    defaultSlot: "reference",
     label: "图片翻译",
     shortLabel: "图片翻译",
     slotLabel: "待翻译图",
@@ -98,9 +222,45 @@ export const COMMERCE_TARGETS = Object.freeze({
     supportsProductText: false,
     description: "直达商品图工坊「图片翻译」，一键翻译图中多国文字",
   }),
+
+  // 4. 批量处理
+  batch_same: Object.freeze({
+    kind: "batch_same",
+    group: "batch",
+    slot: "reference",
+    defaultSlot: "product",
+    label: "多图同一处理",
+    shortLabel: "多图同处理",
+    slotLabel: "风格参考图",
+    defaultLimit: 4,
+    supportsProductSlot: true,
+    productSlotLabel: "待处理图片",
+    defaultProductLimit: 8,
+    supportsProductText: false,
+    description: "批量导入多张待处理图片或风格参考图，统一执行处理要求",
+  }),
+  batch_varied: Object.freeze({
+    kind: "batch_varied",
+    group: "batch",
+    slot: "reference",
+    defaultSlot: "product",
+    label: "单图不同处理",
+    shortLabel: "单图多方案",
+    slotLabel: "风格参考图",
+    defaultLimit: 4,
+    supportsProductSlot: true,
+    productSlotLabel: "待处理图片",
+    defaultProductLimit: 1,
+    supportsProductText: false,
+    description: "导入 1 张待处理图或风格参考图，一次规划生成多个不同方案",
+  }),
+
+  // 5. 高级工具
   tool_layer_split: Object.freeze({
     kind: "tool_layer_split",
+    group: "tools",
     slot: "reference",
+    defaultSlot: "reference",
     label: "图片转 PSD",
     shortLabel: "图片转PSD",
     slotLabel: "待拆源图",
@@ -113,7 +273,9 @@ export const COMMERCE_TARGETS = Object.freeze({
   }),
   tool_cutout: Object.freeze({
     kind: "tool_cutout",
+    group: "tools",
     slot: "reference",
+    defaultSlot: "reference",
     label: "透明抠图",
     shortLabel: "透明抠图",
     slotLabel: "待抠源图",
@@ -126,7 +288,9 @@ export const COMMERCE_TARGETS = Object.freeze({
   }),
   tool_superscale: Object.freeze({
     kind: "tool_superscale",
+    group: "tools",
     slot: "reference",
+    defaultSlot: "reference",
     label: "高清放大",
     shortLabel: "高清放大",
     slotLabel: "待放大图",
@@ -138,48 +302,23 @@ export const COMMERCE_TARGETS = Object.freeze({
     forceNonWebp: true,
     description: "无损超清放大低清商品图/参考图",
   }),
-  canvas: Object.freeze({
-    kind: "canvas",
-    slot: "reference",
-    label: "无限画布",
-    shortLabel: "无限画布",
-    slotLabel: "画布素材",
-    defaultLimit: 20,
-    supportsProductSlot: false,
-    productSlotLabel: "",
-    defaultProductLimit: 0,
-    supportsProductText: false,
-    description: "批量平铺到无限画布作为情绪板或工作流节点",
-  }),
-  video: Object.freeze({
-    kind: "video",
-    slot: "reference",
-    label: "视频生成",
-    shortLabel: "视频生成",
-    slotLabel: "首尾帧",
-    defaultLimit: 2,
-    supportsProductSlot: true,
-    productSlotLabel: "视频参考图",
-    defaultProductLimit: 9,
-    supportsProductText: false,
-    description: "作为图生视频的首帧/尾帧或参考图素材",
-  }),
 });
 
-export const COMMERCE_TARGET_ORDER = Object.freeze([
-  "generate",
-  "replica",
-  "main",
-  "detail",
-  "non_entity",
-  "try_on",
-  "workshop_translate",
-  "tool_layer_split",
-  "tool_cutout",
-  "tool_superscale",
-  "canvas",
-  "video",
+export const COMMERCE_TARGET_GROUPS = Object.freeze([
+  Object.freeze({ id: "general", label: "通用与画布", targets: Object.freeze(["generate", "canvas", "video"]) }),
+  Object.freeze({ id: "ecommerce", label: "电商套图", targets: Object.freeze(["replica", "main", "detail", "non_entity", "try_on"]) }),
+  Object.freeze({
+    id: "workshop",
+    label: "商品图工坊",
+    targets: Object.freeze(["workshop_buyer", "workshop_detail", "workshop_selling", "workshop_endorsement", "workshop_marketing", "workshop_translate"]),
+  }),
+  Object.freeze({ id: "batch", label: "批量处理", targets: Object.freeze(["batch_same", "batch_varied"]) }),
+  Object.freeze({ id: "tools", label: "高级工具", targets: Object.freeze(["tool_layer_split", "tool_cutout", "tool_superscale"]) }),
 ]);
+
+export const COMMERCE_TARGET_ORDER = Object.freeze(
+  COMMERCE_TARGET_GROUPS.flatMap((group) => group.targets),
+);
 
 export const MSG = Object.freeze({
   // Page <-> Bridge
@@ -234,6 +373,12 @@ export function normalizeTargetKind(kind) {
 
 export function normalizeTargetSlot(slot) {
   return String(slot || "").trim() === "product" ? "product" : "reference";
+}
+
+export function defaultSlotForTarget(kind) {
+  const def = COMMERCE_TARGETS[normalizeTargetKind(kind)];
+  if (def?.defaultSlot === "product" && def.supportsProductSlot !== false) return "product";
+  return "reference";
 }
 
 export function slotMetaForTarget(kind, slot = "reference") {

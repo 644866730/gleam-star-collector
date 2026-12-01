@@ -6,9 +6,11 @@ import { fileURLToPath } from "node:url";
 
 import {
   COMMERCE_TARGETS,
+  COMMERCE_TARGET_GROUPS,
   COMMERCE_TARGET_ORDER,
   classifyAspectBucket,
   collectOriginPatternsFromUrls,
+  defaultSlotForTarget,
   extensionForMime,
   isAdminConsoleHost,
   isBuiltinWorkspaceOrigin,
@@ -192,20 +194,32 @@ test("categorizeCandidates deduplicates by normalized URL and preserves group pr
   assert.equal(sorted[0].width, 800);
 });
 
-test("protocol helpers cover all 12 targets (generation, commerce, workshop/tools, canvas, video), dual slots, and CDN origin collection", () => {
+test("protocol helpers cover all 5 groups and 19 targets (general/canvas, commerce, workshop, batch, tools), dual slots, and CDN origin collection", () => {
+  assert.equal(COMMERCE_TARGET_GROUPS.length, 5);
+  assert.deepEqual(
+    COMMERCE_TARGET_GROUPS.map((g) => g.label),
+    ["通用与画布", "电商套图", "商品图工坊", "批量处理", "高级工具"],
+  );
   assert.deepEqual(COMMERCE_TARGET_ORDER, [
     "generate",
+    "canvas",
+    "video",
     "replica",
     "main",
     "detail",
     "non_entity",
     "try_on",
+    "workshop_buyer",
+    "workshop_detail",
+    "workshop_selling",
+    "workshop_endorsement",
+    "workshop_marketing",
     "workshop_translate",
+    "batch_same",
+    "batch_varied",
     "tool_layer_split",
     "tool_cutout",
     "tool_superscale",
-    "canvas",
-    "video",
   ]);
   for (const kind of COMMERCE_TARGET_ORDER) {
     assert.equal(normalizeTargetKind(kind), kind);
@@ -219,6 +233,19 @@ test("protocol helpers cover all 12 targets (generation, commerce, workshop/tool
       assert.ok(slotMetaForTarget(kind, "product").slotLabel.length > 0);
     }
   }
+  // Product Workshop reference-capable tools default to reference slot and allow product slot
+  for (const wk of ["workshop_buyer", "workshop_detail", "workshop_selling", "workshop_endorsement", "workshop_marketing"]) {
+    assert.equal(defaultSlotForTarget(wk), "reference");
+    assert.equal(slotMetaForTarget(wk, "reference").defaultLimit, 1);
+    assert.equal(slotMetaForTarget(wk, "product").defaultLimit, 1);
+  }
+  // Batch process tools default to product (待处理图片) and also allow reference (风格参考图)
+  assert.equal(defaultSlotForTarget("batch_same"), "product");
+  assert.equal(defaultSlotForTarget("batch_varied"), "product");
+  assert.equal(slotMetaForTarget("batch_same", "product").defaultLimit, 8);
+  assert.equal(slotMetaForTarget("batch_varied", "product").defaultLimit, 1);
+  assert.equal(slotMetaForTarget("batch_same", "reference").defaultLimit, 4);
+
   assert.equal(COMMERCE_TARGETS.tool_superscale.forceNonWebp, true);
   assert.equal(slotMetaForTarget("video", "reference").defaultLimit, 2);
   assert.equal(slotMetaForTarget("video", "product").defaultLimit, 9);
@@ -247,6 +274,15 @@ test("protocol helpers cover all 12 targets (generation, commerce, workshop/tool
   assert.equal(extensionForMime("image/png"), "png");
   assert.equal(extensionForMime("image/webp; charset=utf-8"), "webp");
   assert.equal(sanitizeFilename("淘宝 / 天猫:商品*1"), "淘宝 - 天猫-商品-1");
+
+  // Sidepanel HTML optgroups and option values must stay in lockstep with protocol
+  const sidepanelHtml = fs.readFileSync(path.join(ROOT, "src", "sidepanel", "index.html"), "utf8");
+  const optgroups = [...sidepanelHtml.matchAll(/<optgroup label="([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(optgroups, COMMERCE_TARGET_GROUPS.map((g) => g.label));
+  const selectMatch = sidepanelHtml.match(/<select id="targetKindSelect"[\s\S]*?<\/select>/);
+  assert.ok(selectMatch);
+  const options = [...selectMatch[0].matchAll(/<option value="([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(options, COMMERCE_TARGET_ORDER);
 });
 
 test("manifest enforces privacy boundary (no cookies permission) and side_panel MV3 config", () => {

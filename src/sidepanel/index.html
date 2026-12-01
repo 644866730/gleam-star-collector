@@ -42,8 +42,10 @@
       <section class="sp-dest-bar" aria-label="导入目标">
         <span class="sp-dest-label">导入到</span>
         <select id="targetKindSelect" class="sp-dest-select" aria-label="选择要导入的功能" title="选择图片要导入到的工作台功能">
-          <optgroup label="通用生图">
+          <optgroup label="通用与画布">
             <option value="generate">普通图片生成</option>
+            <option value="canvas">无限画布</option>
+            <option value="video">视频生成</option>
           </optgroup>
           <optgroup label="电商套图">
             <option value="replica">爆款图复刻</option>
@@ -52,15 +54,22 @@
             <option value="non_entity">非实体套图</option>
             <option value="try_on">服饰穿戴</option>
           </optgroup>
-          <optgroup label="精修与工具">
+          <optgroup label="商品图工坊">
+            <option value="workshop_buyer">一键买家秀</option>
+            <option value="workshop_detail">一键细节图</option>
+            <option value="workshop_selling">一键卖点图</option>
+            <option value="workshop_endorsement">一键代言图</option>
+            <option value="workshop_marketing">一键营销主图</option>
             <option value="workshop_translate">图片翻译</option>
+          </optgroup>
+          <optgroup label="批量处理">
+            <option value="batch_same">多图同一处理</option>
+            <option value="batch_varied">单图不同处理</option>
+          </optgroup>
+          <optgroup label="高级工具">
             <option value="tool_layer_split">图片转 PSD</option>
             <option value="tool_cutout">透明抠图</option>
             <option value="tool_superscale">高清放大</option>
-          </optgroup>
-          <optgroup label="画布与视频">
-            <option value="canvas">无限画布</option>
-            <option value="video">视频生成</option>
           </optgroup>
         </select>
         <div id="slotSegGroup" class="sp-seg" role="group" aria-label="导入位置">
@@ -231,7 +240,7 @@
                 <span class="sp-step-num">1</span>
                 <div class="sp-step-content">
                   <strong>选择要导入的功能</strong>
-                  <p>在顶部「导入到」下拉框中，可选择<b>普通图片生成</b>、<b>电商套图</b>、<b>图片翻译 / 图片转 PSD / 抠图 / 高清放大</b>，以及<b>无限画布 / 视频生成</b>。</p>
+                  <p>在顶部「导入到」下拉框中，可按 5 大分类选择<b>通用与画布</b>、<b>电商套图</b>、<b>商品图工坊</b>（支持参考图/原图）、<b>批量处理</b>与<b>高级工具</b>；多图导入无限画布会自动合并成整齐图组。</p>
                 </div>
               </li>
               <li class="sp-guide-step">
