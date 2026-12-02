@@ -61,18 +61,10 @@ function isAnimatedWebp(bytes) {
 }
 
 function canvasHasTransparency(ctx, width, height) {
-  try {
-    const sampleW = Math.min(width, 64);
-    const sampleH = Math.min(height, 64);
-    const temp = new OffscreenCanvas(sampleW, sampleH);
-    const tctx = temp.getContext("2d");
-    tctx.drawImage(ctx.canvas, 0, 0, sampleW, sampleH);
-    const data = tctx.getImageData(0, 0, sampleW, sampleH).data;
-    for (let i = 3; i < data.length; i += 4) {
-      if (data[i] < 250) return true;
-    }
-  } catch {
-    return false;
+  // Read strips so a single transparent pixel is preserved without a full-frame copy.
+  for (let y = 0; y < height; y += 128) {
+    const data = ctx.getImageData(0, y, width, Math.min(128, height - y)).data;
+    for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) return true;
   }
   return false;
 }
@@ -92,25 +84,24 @@ async function encodeCanvasRegion(bitmap, sx, sy, sw, sh, detectedMime, { forceN
     targetH = Math.max(1, Math.floor(targetH * scale));
   }
 
-  const canvas = new OffscreenCanvas(targetW, targetH);
+  let canvas = new OffscreenCanvas(targetW, targetH);
   const ctx = canvas.getContext("2d");
   ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, targetW, targetH);
 
-  const hasAlpha = detectedMime === "image/png" || detectedMime === "image/webp" || detectedMime === "image/avif"
-    ? canvasHasTransparency(ctx, targetW, targetH)
-    : false;
-
+  const hasAlpha = detectedMime !== "image/jpeg" && canvasHasTransparency(ctx, targetW, targetH);
   let outMime = hasAlpha ? "image/png" : "image/jpeg";
-  let outBlob = await canvas.convertToBlob({
-    type: outMime,
-    quality: outMime === "image/jpeg" ? 0.92 : undefined,
-  });
-
+  let outBlob = await canvas.convertToBlob({ type: outMime, quality: 0.92 });
   if (outBlob.size > TARGET_IMAGE_BYTES) {
-    outMime = hasAlpha && !forceNonWebp ? "image/webp" : "image/jpeg";
-    for (const quality of [0.86, 0.78, 0.7]) {
-      outBlob = await canvas.convertToBlob({ type: outMime, quality });
-      if (outBlob.size <= TARGET_IMAGE_BYTES) break;
+    outMime = hasAlpha ? (forceNonWebp ? "image/png" : "image/webp") : "image/jpeg";
+    outBlob = await canvas.convertToBlob({ type: outMime, quality: 0.84 });
+    while (outBlob.size > TARGET_IMAGE_BYTES && Math.max(targetW, targetH) > 1) {
+      const ratio = Math.min(0.85, Math.sqrt(TARGET_IMAGE_BYTES / outBlob.size) * 0.94);
+      targetW = Math.max(1, Math.floor(targetW * ratio));
+      targetH = Math.max(1, Math.floor(targetH * ratio));
+      const smaller = new OffscreenCanvas(targetW, targetH);
+      smaller.getContext("2d").drawImage(canvas, 0, 0, targetW, targetH);
+      canvas = smaller;
+      outBlob = await canvas.convertToBlob({ type: outMime, quality: 0.8 });
     }
   }
 
@@ -127,13 +118,25 @@ async function encodeCanvasRegion(bitmap, sx, sy, sw, sh, detectedMime, { forceN
 }
 
 async function normalizeImage({ base64, contentType, splitTallImages = false, maxSlices = 1, forceNonWebp = false }) {
-  const rawBytes = base64ToUint8Array(base64 || "");
+  if (!base64 || base64.length > 32 * 1024 * 1024) throw new Error("原图超过 24 MiB 或为空。");
+  const rawBytes = base64ToUint8Array(base64);
   if (!rawBytes.length) throw new Error("图片内容为空");
 
   const detectedMime = detectMimeFromBytes(rawBytes, contentType);
   const animated = detectedMime === "image/gif" || (detectedMime === "image/webp" && isAnimatedWebp(rawBytes));
   const blob = new Blob([rawBytes], { type: detectedMime });
 
+  // Check intrinsic dimensions before allocating the decoded bitmap or canvas.
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error("图片头部无法读取。"));
+      img.src = url;
+    });
+    if (img.naturalWidth * img.naturalHeight > 96_000_000) throw new Error("原图超过 9600 万像素，请先缩小图片。");
+  } finally { URL.revokeObjectURL(url); }
   let bitmap;
   try {
     bitmap = await createImageBitmap(blob);
@@ -219,7 +222,6 @@ async function cropImage({ dataUrl, rect }) {
     const base64 = arrayBufferToBase64(outBuffer);
     return {
       ok: true,
-      base64,
       dataUrl: `data:image/png;base64,${base64}`,
       mime: "image/png",
       width: sw,
@@ -231,13 +233,33 @@ async function cropImage({ dataUrl, rect }) {
   }
 }
 
+const normalizedParts = new Map();
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || typeof message.type !== "string") return false;
   if (message.type === MSG.OFFSCREEN_NORMALIZE_IMAGE) {
     normalizeImage(message.payload || {})
-      .then((result) => sendResponse(result))
+      .then(result => {
+        const { files, split } = result;
+        if (files.length === 1) return sendResponse({ ok: true, files, split });
+        const token = crypto.randomUUID();
+        const timer = setTimeout(() => normalizedParts.delete(token), 60000);
+        normalizedParts.set(token, { files, timer });
+        sendResponse({ ok: true, token, count: files.length, split });
+      })
       .catch((error) => sendResponse({ ok: false, error: error?.message || "图片标准化失败" }));
     return true;
+  }
+  if (message.type === "OFFSCREEN_READ_PART") {
+    const { token, index } = message.payload;
+    const parts = normalizedParts.get(token);
+    const file = parts?.files[index];
+    if (parts && index === parts.files.length - 1) {
+      clearTimeout(parts.timer);
+      normalizedParts.delete(token);
+    }
+    sendResponse({ ok: Boolean(file), file });
+    return false;
   }
   if (message.type === MSG.OFFSCREEN_CROP_IMAGE) {
     cropImage(message.payload || {})

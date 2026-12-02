@@ -361,6 +361,9 @@ function stableImageId(url) {
       hasLoginModal: hasVisibleLoginModal(),
     });
 
+    if (loginGate.blocked) {
+      return { url: pageUrl, title: document.title, site, loginGate, images: [], scrolling: false, scannedAt: Date.now() };
+    }
     const hasActiveXhsNoteModal =
       site.id === "xiaohongshu" &&
       Boolean(document.querySelector(".note-detail-mask .media-container, .note-container .media-container"));
@@ -432,25 +435,26 @@ function stableImageId(url) {
   }
 
   let pushThrottleTimer = null;
+  let scanId = "";
 
   function pushIncrementalScan(force = false) {
     if (!force && pushThrottleTimer) return;
     const emitNow = () => {
       pushThrottleTimer = null;
-      const result = scanPageImages();
+      const result = { ...scanPageImages(), scanId };
       if (result.images.length !== lastPushedCount || !scrollActive || force) {
         lastPushedCount = result.images.length;
         try {
           if (!chrome?.runtime?.id) {
-            stopAutoScroll();
+            stopAutoScroll(false);
             return;
           }
           chrome.runtime.sendMessage({
             type: MSG.BG_SCAN_INCREMENTAL,
             payload: result,
-          }).catch(() => {});
+          }).catch(() => stopAutoScroll(false));
         } catch {
-          stopAutoScroll();
+          stopAutoScroll(false);
         }
       }
     };
@@ -465,7 +469,10 @@ function stableImageId(url) {
     }
   }
 
-  function stopAutoScroll() {
+  function stopAutoScroll(broadcast = true) {
+    clearTimeout(pushThrottleTimer);
+    pushThrottleTimer = null;
+    if (!scrollActive) return;
     scrollActive = false;
     if (scrollTimer) {
       clearInterval(scrollTimer);
@@ -475,7 +482,7 @@ function stableImageId(url) {
       scrollObserver.disconnect();
       scrollObserver = null;
     }
-    pushIncrementalScan(true);
+    if (broadcast) pushIncrementalScan(true);
   }
 
   function startAutoScroll() {
@@ -525,6 +532,7 @@ function stableImageId(url) {
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== "string") return false;
+    if (message.type === MSG.EXT_SCAN_PAGE || message.type === MSG.EXT_START_SCROLL) scanId = message.payload?.scanId || "";
     if (message.type === MSG.EXT_SCAN_PAGE) {
       sendResponse(scanPageImages());
       return false;

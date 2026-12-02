@@ -1,120 +1,80 @@
-/**
- * Lightweight IndexedDB store for pending image transfers when the workspace
- * tab is not yet open or waiting for login. Entries auto-expire after 15 min.
- */
-
 const DB_NAME = "gleam_star_collector_db";
-const DB_VERSION = 1;
-const STORE_NAME = "pending_transfers";
-const TTL_MS = 15 * 60 * 1000;
+const PAYLOAD = "pending_transfers";
+const SUMMARY = "pending_summaries";
+const TTL = 15 * 60 * 1000;
 
-function openDb() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: "transferId" });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("IndexedDB open failed"));
-  });
+function summary({ files, ...meta }) {
+  const { transferId, attemptId, targetKind, slot, workspaceOrigin, account, targetTabId, documentId, sourceTitle, sourceSite, createdAt, expiresAt, phase } = meta;
+  return { transferId, attemptId, targetKind, slot, workspaceOrigin, account, targetTabId, documentId, sourceTitle, sourceSite,
+    createdAt, expiresAt, phase, count: files.length };
 }
 
-export async function savePendingTransfer(record) {
-  const db = await openDb();
-  const payload = {
-    ...record,
-    createdAt: Date.now(),
-    expiresAt: Date.now() + TTL_MS,
-  };
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, "readwrite");
-    tx.objectStore(STORE_NAME).put(payload);
-    tx.oncomplete = () => {
-      db.close();
-      resolve(payload);
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error || new Error("Failed to save pending transfer"));
-    };
-  });
-}
-
-export async function getPendingTransfer(transferId) {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, "readonly");
-    const req = tx.objectStore(STORE_NAME).get(transferId);
-    req.onsuccess = () => {
-      db.close();
-      const value = req.result || null;
-      if (value && value.expiresAt && value.expiresAt < Date.now()) {
-        deletePendingTransfer(transferId).catch(() => {});
-        resolve(null);
-        return;
-      }
-      resolve(value);
-    };
-    req.onerror = () => {
-      db.close();
-      reject(req.error || new Error("Failed to read pending transfer"));
-    };
-  });
-}
-
-export async function listPendingTransfers() {
-  const db = await openDb();
-  const now = Date.now();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, "readwrite");
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.getAll();
-    req.onsuccess = () => {
-      const all = Array.isArray(req.result) ? req.result : [];
-      const active = [];
-      for (const item of all) {
-        if (item.expiresAt && item.expiresAt < now) {
-          store.delete(item.transferId);
-        } else {
-          active.push({
-            transferId: item.transferId,
-            targetKind: item.targetKind,
-            slot: item.slot,
-            count: Array.isArray(item.files) ? item.files.length : 0,
-            sourceTitle: item.sourceTitle || "",
-            sourceSite: item.sourceSite || "",
-            workspaceOrigin: item.workspaceOrigin || "",
-            createdAt: item.createdAt || now,
-          });
-        }
-      }
-      tx.oncomplete = () => {
-        db.close();
-        resolve(active.sort((a, b) => b.createdAt - a.createdAt));
+async function transaction(stores, mode, run) {
+  const db = await new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(PAYLOAD)) db.createObjectStore(PAYLOAD, { keyPath: "transferId" });
+      const summaries = db.createObjectStore(SUMMARY, { keyPath: "transferId" });
+      // Index existing 0.2.0 batches once inside the version-change transaction.
+      const cursor = req.transaction.objectStore(PAYLOAD).openCursor();
+      cursor.onsuccess = () => {
+        if (!cursor.result) return;
+        summaries.put(summary(cursor.result.value));
+        cursor.result.continue();
       };
     };
-    req.onerror = () => {
-      db.close();
-      reject(req.error || new Error("Failed to list pending transfers"));
-    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(stores, mode);
+      const result = run(tx);
+      tx.oncomplete = () => resolve(result?.());
+      tx.onabort = tx.onerror = () => reject(tx.error || new Error("无法保存待导入素材。"));
+    });
+  } finally { db.close(); }
+}
+
+export function savePendingTransfer(record, { payloadChanged = true } = {}) {
+  const createdAt = record.createdAt || Date.now();
+  const entry = { ...record, createdAt, expiresAt: record.expiresAt || createdAt + TTL };
+  return transaction([PAYLOAD, SUMMARY], "readwrite", tx => {
+    if (payloadChanged) tx.objectStore(PAYLOAD).put(entry);
+    tx.objectStore(SUMMARY).put(summary(entry));
   });
 }
 
-export async function deletePendingTransfer(transferId) {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, "readwrite");
-    tx.objectStore(STORE_NAME).delete(transferId);
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
+export function getPendingTransfer(id) {
+  return transaction([PAYLOAD, SUMMARY], "readonly", tx => {
+    const payload = tx.objectStore(PAYLOAD).get(id);
+    const meta = tx.objectStore(SUMMARY).get(id);
+    return () => payload.result && meta.result?.expiresAt > Date.now() ? { ...payload.result, ...meta.result } : null;
+  });
+}
+
+export function listPendingTransfers() {
+  return transaction([SUMMARY, PAYLOAD], "readwrite", tx => {
+    const summaries = tx.objectStore(SUMMARY);
+    const req = summaries.getAll();
+    const active = [];
+    req.onsuccess = () => {
+      for (const meta of req.result) {
+        if (meta.expiresAt > Date.now()) active.push(meta);
+        else {
+          summaries.delete(meta.transferId);
+          tx.objectStore(PAYLOAD).delete(meta.transferId);
+        }
+      }
     };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error || new Error("Failed to delete pending transfer"));
-    };
+    return () => active.sort((a, b) => b.createdAt - a.createdAt);
+  });
+}
+
+export function deletePendingTransfer(id) {
+  return transaction([PAYLOAD, SUMMARY], "readwrite", tx => {
+    tx.objectStore(PAYLOAD).delete(id);
+    tx.objectStore(SUMMARY).delete(id);
   });
 }

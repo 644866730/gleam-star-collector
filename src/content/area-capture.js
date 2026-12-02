@@ -6,14 +6,17 @@ import { MSG } from "../shared/protocol.js";
 
   let activeCleanup = null;
 
-  function launchOverlay(screenshotDataUrl) {
+  function launchOverlay() {
+    if (window.visualViewport?.scale !== 1) {
+      return Promise.resolve({ ok: false, error: "请复原页面的双指缩放，再重新框选。" });
+    }
     if (activeCleanup) activeCleanup();
 
     return new Promise((resolve) => {
       const host = document.createElement("div");
       host.id = "gs-area-capture-host";
       host.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:auto;";
-      const shadow = host.attachShadow({ mode: "open" });
+      const shadow = host.attachShadow({ mode: "closed" });
 
       const style = document.createElement("style");
       style.textContent = `
@@ -23,16 +26,7 @@ import { MSG } from "../shared/protocol.js";
           inset: 0;
           cursor: crosshair;
           overflow: hidden;
-          background: #0f172a;
-        }
-        .gs-cap-bg {
-          position: absolute;
-          inset: 0;
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-          pointer-events: none;
-          display: block;
+          touch-action: none;
         }
         .gs-cap-dim {
           position: absolute;
@@ -91,11 +85,6 @@ import { MSG } from "../shared/protocol.js";
       const root = document.createElement("div");
       root.className = "gs-cap-root";
 
-      const bg = document.createElement("img");
-      bg.className = "gs-cap-bg";
-      bg.src = screenshotDataUrl;
-      bg.alt = "";
-
       const dim = document.createElement("div");
       dim.className = "gs-cap-dim";
 
@@ -115,10 +104,15 @@ import { MSG } from "../shared/protocol.js";
       cancelBtn.textContent = "取消";
       hud.append(hudText, cancelBtn);
 
-      root.append(bg, dim, box, hud);
+      root.append(dim, box, hud);
       shadow.append(style, root);
       (document.body || document.documentElement).appendChild(host);
 
+      const cancel = () => finish({ ok: false, cancelled: true });
+      const changed = () => finish({ ok: false, error: "页面或视口已改变，请重新框选。" });
+      const viewport = () => [innerWidth, innerHeight, devicePixelRatio, scrollX, scrollY,
+        visualViewport?.width, visualViewport?.height, visualViewport?.offsetLeft, visualViewport?.offsetTop, visualViewport?.scale];
+      const initialView = viewport();
       let dragging = false;
       let startX = 0;
       let startY = 0;
@@ -197,9 +191,11 @@ import { MSG } from "../shared/protocol.js";
           hudText.textContent = "选区太小（需 ≥ 20px），请重新拖动框选，或按 Esc 取消";
           return;
         }
+        if (document.hidden || initialView.some((v, i) => v !== viewport()[i])) return changed();
         finish({
           ok: true,
           rect: {
+            view: initialView,
             x,
             y,
             width,
@@ -221,26 +217,38 @@ import { MSG } from "../shared/protocol.js";
       window.addEventListener("keydown", onKeyDown, true);
       root.addEventListener("contextmenu", onContextMenu);
 
+      window.addEventListener("resize", changed);
+      window.addEventListener("scroll", changed, true);
+      window.addEventListener("pagehide", cancel);
+      document.addEventListener("visibilitychange", cancel);
+      window.visualViewport?.addEventListener("resize", changed);
+      window.visualViewport?.addEventListener("scroll", changed);
       function cleanup() {
+        window.removeEventListener("resize", changed);
+        window.removeEventListener("scroll", changed, true);
+        window.removeEventListener("pagehide", cancel);
+        document.removeEventListener("visibilitychange", cancel);
+        window.visualViewport?.removeEventListener("resize", changed);
+        window.visualViewport?.removeEventListener("scroll", changed);
         window.removeEventListener("mousemove", onMouseMove, true);
         window.removeEventListener("mouseup", onMouseUp, true);
         window.removeEventListener("keydown", onKeyDown, true);
         host.remove();
-        if (activeCleanup === cleanup) activeCleanup = null;
+        if (activeCleanup === cancel) activeCleanup = null;
       }
 
-      activeCleanup = () => finish({ ok: false, cancelled: true });
+      activeCleanup = cancel;
     });
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!message || message.type !== MSG.EXT_START_AREA_CAPTURE) return false;
-    const dataUrl = String(message.payload?.screenshotDataUrl || "");
-    if (!dataUrl.startsWith("data:image/")) {
-      sendResponse({ ok: false, error: "未能捕获当前页面画面。" });
+    if (message?.type === "EXT_CANCEL_AREA_CAPTURE") {
+      activeCleanup?.();
+      sendResponse({ ok: true });
       return false;
     }
-    launchOverlay(dataUrl)
+    if (message?.type !== MSG.EXT_START_AREA_CAPTURE) return false;
+    launchOverlay()
       .then((res) => sendResponse(res))
       .catch((error) => sendResponse({ ok: false, error: error?.message || "截屏框选失败" }));
     return true;

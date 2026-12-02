@@ -1,6 +1,6 @@
 {
   "name": "gleam-star-collector",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Collect images and selected areas of a webpage in a browser side panel, then download your selection or import it into Gleam Star.",

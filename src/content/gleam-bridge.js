@@ -19,7 +19,10 @@ import {
   }
 
   const pendingAckResolvers = new Map();
-  let workspaceStateResolver = null;
+  const stateWaiters = new Set();
+  let enabled = false;
+  let currentAccount = "";
+  let pageProtocol = 0;
   let contextAlive = true;
 
   function safeSendRuntimeMessage(message) {
@@ -65,7 +68,7 @@ import {
   }
 
   function announceReady() {
-    if (!contextAlive || !isGleamWorkspacePage()) return;
+    if (!contextAlive || !enabled || !isGleamWorkspacePage()) return;
     postToPage(MSG.PAGE_READY, {
       version: extensionVersion,
       protocolVersion: EXTENSION_PROTOCOL_VERSION,
@@ -77,53 +80,42 @@ import {
     });
   }
 
+  async function checkBinding() {
+    try {
+      const result = await chrome.runtime.sendMessage({ type: MSG.PAGE_PING, protocolVersion: EXTENSION_PROTOCOL_VERSION });
+      enabled = Boolean(result?.ok);
+      if (enabled) announceReady();
+    } catch { enabled = false; }
+  }
+
   function onWindowMessage(event) {
     if (!contextAlive) return;
     if (event.source !== window || event.origin !== window.location.origin) return;
     const data = event.data;
     if (!data || data.channel !== EXTENSION_CHANNEL || data.direction !== "page-to-extension") return;
 
+    pageProtocol = data.protocolVersion;
+    if (pageProtocol !== EXTENSION_PROTOCOL_VERSION) return;
     if (data.type === MSG.PAGE_PING) {
-      announceReady();
-      safeSendRuntimeMessage({
-        type: MSG.PAGE_PING,
-        payload: {
-          origin: window.location.origin,
-          url: window.location.href,
-          ...(data.payload || {}),
-        },
-      });
+      void checkBinding();
       return;
     }
 
     if (data.type === MSG.PAGE_WORKSPACE_STATE) {
-      if (workspaceStateResolver) {
-        // Response to an explicit background probe: resolve locally WITHOUT
-        // re-broadcasting a duplicate runtime message (prevents infinite refresh loops).
-        const resolve = workspaceStateResolver;
-        workspaceStateResolver = null;
-        resolve(data.payload || null);
-        return;
+      currentAccount = data.payload?.authenticated ? String(data.payload.userId || data.payload.username || "") : "";
+      if (stateWaiters.size) {
+        for (const resolve of [...stateWaiters]) resolve(data.payload || null);
+      } else if (enabled) {
+        safeSendRuntimeMessage({ type: MSG.PAGE_WORKSPACE_STATE, protocolVersion: pageProtocol, payload: data.payload });
       }
-      safeSendRuntimeMessage({
-        type: MSG.PAGE_WORKSPACE_STATE,
-        payload: {
-          origin: window.location.origin,
-          url: window.location.href,
-          ...(data.payload || {}),
-        },
-      });
       return;
     }
 
     if (data.type === MSG.PAGE_OPEN_URL) {
-      safeSendRuntimeMessage({
-        type: MSG.PAGE_OPEN_URL,
-        payload: {
-          origin: window.location.origin,
-          ...(data.payload || {}),
-        },
-      });
+      const requestId = data.payload?.requestId;
+      chrome.runtime.sendMessage({ type: MSG.PAGE_OPEN_URL, protocolVersion: pageProtocol, payload: data.payload })
+        .then(result => postToPage(MSG.PAGE_OPEN_RESULT, { ...result, requestId }))
+        .catch(() => postToPage(MSG.PAGE_OPEN_RESULT, { ok: false, error: "无法连接采图助手。", requestId }));
       return;
     }
 
@@ -143,15 +135,13 @@ import {
     if (!isGleamWorkspacePage()) return Promise.resolve(null);
     const effectiveTimeout = timeoutMs ?? (hasWorkspaceBridgeMarker() ? 1500 : 300);
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        if (workspaceStateResolver === finish) workspaceStateResolver = null;
-        resolve(null);
-      }, effectiveTimeout);
-      const finish = (value) => {
+      const timer = setTimeout(() => finish(null), effectiveTimeout);
+      const finish = value => {
         clearTimeout(timer);
+        stateWaiters.delete(finish);
         resolve(value);
       };
-      workspaceStateResolver = finish;
+      stateWaiters.add(finish);
       postToPage(MSG.PAGE_GET_WORKSPACE_STATE, {});
     });
   }
@@ -168,14 +158,33 @@ import {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== "string") return false;
 
+    if (message.type === "GS_CHECK_BINDING") {
+      void checkBinding();
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (message.type === "GS_DISABLE_BRIDGE") {
+      enabled = false;
+      currentAccount = "";
+      postToPage(MSG.PAGE_READY, { disabled: true });
+      sendResponse({ ok: true });
+      return false;
+    }
     if (message.type === MSG.PAGE_GET_WORKSPACE_STATE) {
       requestWorkspaceStateFromPage().then((state) => {
         const bridgeReady = hasWorkspaceBridgeMarker() || Boolean(state);
-        sendResponse({ isWorkspace: isGleamWorkspacePage(), bridgeReady, state });
+        sendResponse({ isWorkspace: isGleamWorkspacePage(), bridgeReady, state, protocolVersion: pageProtocol });
       });
       return true;
     }
 
+    if (message.type.startsWith("GS_COLLECTOR_TRANSFER_") &&
+        (message.protocolVersion !== EXTENSION_PROTOCOL_VERSION || pageProtocol !== EXTENSION_PROTOCOL_VERSION ||
+         message.workspaceOrigin !== location.origin || !enabled ||
+         (message.type !== MSG.PAGE_TRANSFER_ABORT && (!currentAccount || message.payload?.account !== currentAccount)))) {
+      sendResponse({ ok: false, status: "destination_changed", error: "工作台、账号或协议已变更，请核对后继续导入。" });
+      return false;
+    }
     if (message.type === MSG.PAGE_TRANSFER_START) {
       if (!isGleamWorkspacePage()) {
         sendResponse({ ok: false, error: "当前标签页不是工作台页面。" });
@@ -202,7 +211,7 @@ import {
       return false;
     }
 
-    if (message.type === MSG.PAGE_TRANSFER_COMMIT) {
+    if (message.type === MSG.PAGE_TRANSFER_COMMIT || message.type === MSG.PAGE_TRANSFER_STATUS) {
       if (!isGleamWorkspacePage()) {
         sendResponse({ ok: false, error: "当前标签页不是工作台页面。" });
         return false;
@@ -211,14 +220,14 @@ import {
       const ackPromise = new Promise((resolve) => {
         const timer = setTimeout(() => {
           pendingAckResolvers.delete(transferId);
-          resolve({ ok: false, error: "等待工作台确认超时，请确认工作台已登录。" });
+          resolve({ ok: false, status: "processing" });
         }, 12000);
         pendingAckResolvers.set(transferId, (ack) => {
           clearTimeout(timer);
           resolve(ack);
         });
       });
-      postToPage(MSG.PAGE_TRANSFER_COMMIT, message.payload || {});
+      postToPage(message.type, message.payload || {});
       ackPromise.then((ack) => sendResponse(ack));
       return true;
     }
@@ -233,9 +242,8 @@ import {
   });
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", announceReady, { once: true });
-  } else {
-    announceReady();
+    document.addEventListener("DOMContentLoaded", checkBinding, { once: true });
+  } else if (isGleamWorkspacePage()) {
+    void checkBinding();
   }
-  setTimeout(announceReady, 600);
 })();

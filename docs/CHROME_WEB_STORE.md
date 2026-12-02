@@ -29,7 +29,7 @@
 - **主页网址（Homepage URL）**：`https://github.com/644866730/gleam-star-collector`
 - **支持网址（Support URL）**：`https://github.com/644866730/gleam-star-collector/issues`
 - **隐私权政策网址（Privacy Policy URL）**：
-  - 0.2.0 对应的公开政策为 [PRIVACY.md](https://github.com/644866730/gleam-star-collector/blob/v0.2.0/PRIVACY.md)。以后更新政策时同步更换商店中的版本链接。
+  - 发布 0.2.1 标签后，将商店的政策链接更新为该标签的 `PRIVACY.md`，并检查公开访问时能看到区域截图和暂存回执的说明。[本版本隐私政策](../PRIVACY.md)
 
 #### 中文商品说明
 
@@ -61,7 +61,7 @@ Chrome Web Store 对每一项权限都会要求填写英文（或清晰英文+�
 - **`activeTab`**  
   Used to read the active tab's URL/title and inject the read-only image scanner only when the user opens the Side Panel or triggers a scan/import action.
 - **`scripting`**  
-  Used to inject the on-demand image extraction script (`content/extractor.js`) or area screenshot cropper (`content/area-capture.js`) into the user's active tab and dynamically register the same-origin receiver bridge (`content/gleam-bridge.js`) on custom Gleam Star workspace domains explicitly bound by the user.
+  Used to inject the image scanner or region selector into the active tab and register the receiver on workspace domains explicitly bound by the user. The selector returns coordinates. The extension captures and crops the visible image in its own contexts.
 - **`sidePanel`**  
   Displays the extension's main image-picking interface inside Chrome's native right-hand Side Panel so users can browse product pages without obstruction.
 - **`tabs`**  
@@ -83,7 +83,7 @@ Chrome Web Store 对每一项权限都会要求填写英文（或清晰英文+�
 
 ### 4. Data Usage Certifications（数据使用勾选）
 - 0.2.0 申报 **网站内容（Website content）** 和 **网络记录（Web history）**。扩展处理来源网址、标题、图片与用户主动截取的网页画面。选择导入时，工作台接收所选图片及来源信息。[Chrome 用户数据说明](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq)
-- 本机待传批次在 15 分钟后失效，扩展在下次读取批次或列出待传任务时删除过期记录。
+- 0.2.1 将所选工作台、账号标识和待传图片一起暂存在用户浏览器中。批次在 15 分钟后失效，扩展在下次列出待传任务时清除过期数据。工作台使用标签页会话存储，在 20 分钟内按账号和批次核对回执。
 - 勾选底部三项合规认证（遵守 Chrome Web Store Limited Use 政策、不出售或转让用户数据、不用于无关用途或信用评估）。
 
 ---

@@ -1,4 +1,4 @@
-export const EXTENSION_PROTOCOL_VERSION = 3;
+export const EXTENSION_PROTOCOL_VERSION = 4;
 export const EXTENSION_CHANNEL = "gleam-star-commerce-collector";
 export const WORKSPACE_MARKER_ATTR = "data-gleam-star-collector";
 export const BUILTIN_WORKSPACE_ROOT_DOMAINS = Object.freeze(["gleamstar.online"]);
@@ -334,6 +334,11 @@ export const MSG = Object.freeze({
   PAGE_IMPORT_ACK: "GS_COLLECTOR_IMPORT_ACK",
 
   // SidePanel / Content <-> Background
+  BG_MUTATE_BASKET: "BG_MUTATE_BASKET",
+  BG_DOWNLOAD_FILE: "BG_DOWNLOAD_FILE",
+  BG_ACTION_RESULT: "BG_ACTION_RESULT",
+  PAGE_OPEN_RESULT: "GS_COLLECTOR_OPEN_RESULT",
+  PAGE_TRANSFER_STATUS: "GS_COLLECTOR_TRANSFER_STATUS",
   BG_GET_CONTEXT: "BG_GET_CONTEXT",
   BG_SCAN_ACTIVE_TAB: "BG_SCAN_ACTIVE_TAB",
   BG_START_AUTO_SCROLL: "BG_START_AUTO_SCROLL",
@@ -421,7 +426,10 @@ export function normalizeOrigin(urlOrOrigin) {
 
 export function originToMatchPattern(origin) {
   const clean = normalizeOrigin(origin);
-  return clean ? `${clean}/*` : "";
+  if (!clean) return "";
+  const parsed = new URL(clean);
+  // Chrome host permission patterns cover every port. Delivery compares exact origins.
+  return parsed.protocol + "//" + parsed.hostname + "/*";
 }
 
 export function isOwnGleamStarHost(urlOrOrigin) {

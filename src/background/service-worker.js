@@ -16,6 +16,8 @@ import {
   sanitizeFilename,
   slotMetaForTarget,
 } from "../shared/protocol.js";
+import { BASKET_STORAGE_KEY, mutateBasket } from "../shared/basket.js";
+import { sliceBudgets, partitionReceipt } from "../shared/transfer-plan.js";
 import { detectSite, upgradeImageUrl } from "../shared/site-rules.js";
 import {
   deletePendingTransfer,
@@ -46,21 +48,6 @@ let dnrRuleCounter = 0;
 function nextDnrRuleId() {
   dnrRuleCounter = (dnrRuleCounter + 1) % 9000;
   return DNR_REFERER_RULE_BASE + dnrRuleCounter + 1;
-}
-
-async function sendTabMessageWithRetry(tabId, message, retries = 2) {
-  let lastError = null;
-  for (let attempt = 0; attempt <= retries; attempt += 1) {
-    try {
-      return await chrome.tabs.sendMessage(tabId, message);
-    } catch (error) {
-      lastError = error;
-      if (attempt < retries) {
-        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
-      }
-    }
-  }
-  throw lastError || new Error("目标标签页未响应");
 }
 
 // ---- Helpers ----
@@ -96,8 +83,15 @@ async function getSettings() {
   };
 }
 
-async function saveSettings(patch) {
+let settingsWrite = Promise.resolve();
+function saveSettings(update) {
+  const operation = settingsWrite.then(() => writeSettings(update));
+  settingsWrite = operation.catch(() => {});
+  return operation;
+}
+async function writeSettings(update) {
   const current = await getSettings();
+  const patch = typeof update === "function" ? update(current) : update;
   const next = {
     ...current,
     ...patch,
@@ -112,7 +106,7 @@ async function saveSettings(patch) {
       : current.workspaceOrigins,
   };
   await chrome.storage.local.set({ [SETTINGS_KEY]: next });
-  await syncDynamicBridgeScripts(next.workspaceOrigins);
+  if (JSON.stringify(next.workspaceOrigins) !== JSON.stringify(current.workspaceOrigins)) await syncDynamicBridgeScripts(next.workspaceOrigins);
   return next;
 }
 
@@ -174,46 +168,52 @@ async function ensureOffscreenDocument() {
   await offscreenCreatingPromise;
 }
 
-async function setTemporaryRefererRule(ruleId, refererUrl, targetUrls) {
-  if (!chrome.declarativeNetRequest || !isHttpUrl(refererUrl)) return;
-  const domains = Array.from(
-    new Set(
-      targetUrls
-        .map((item) => {
-          try {
-            return new URL(item).hostname;
-          } catch {
-            return "";
-          }
-        })
-        .filter(Boolean),
-    ),
-  );
-  if (!domains.length) return;
-  try {
-    await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [ruleId],
-      addRules: [
-        {
-          id: ruleId,
-          priority: 1,
-          action: {
-            type: "modifyHeaders",
-            requestHeaders: [
-              { header: "Referer", operation: "set", value: refererUrl },
-            ],
-          },
-          condition: {
-            requestDomains: domains,
-            tabIds: [-1],
-            resourceTypes: ["xmlhttprequest", "other", "image"],
-          },
-        },
-      ],
-    });
-  } catch {
-    // Non-fatal; fetch will proceed without custom referer
-  }
+const fetchingUrls = new Map();
+const MAX_SOURCE_BYTES = 24 * 1024 * 1024;
+const MAX_BATCH_BYTES = 128 * 1024 * 1024;
+
+async function fetchWithReferer(url, referer, signal) {
+  // Requests for the exact same image share a DNR match. Serialize that URL only.
+  const previous = fetchingUrls.get(url) || Promise.resolve();
+  const operation = previous.then(async () => {
+    signal.throwIfAborted();
+    const id = nextDnrRuleId();
+    const rule = {
+      id, priority: 1,
+      action: { type: "modifyHeaders", requestHeaders: [{ header: "Referer", operation: "set", value: referer }] },
+      condition: {
+        regexFilter: "^" + url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$",
+        isUrlFilterCaseSensitive: true, initiatorDomains: [chrome.runtime.id], tabIds: [-1], resourceTypes: ["xmlhttprequest"],
+      },
+    };
+    try {
+      if (isHttpUrl(referer)) await chrome.declarativeNetRequest.updateSessionRules({ addRules: [rule], removeRuleIds: [id] }).catch(() => {});
+      const response = await fetch(url, { credentials: "include", signal });
+      if (!response.ok) throw new Error("图片返回 HTTP " + response.status);
+      const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (contentType.startsWith("text/") || contentType.includes("json")) throw new Error("目标地址返回了非图片内容");
+      if (Number(response.headers.get("content-length")) > MAX_SOURCE_BYTES) throw new Error("单张原图超过 24 MiB");
+      const reader = response.body.getReader();
+      let size = 0;
+      const chunks = [];
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > MAX_SOURCE_BYTES) {
+          await reader.cancel();
+          throw new Error("单张原图超过 24 MiB");
+        }
+        chunks.push(value);
+      }
+      if (!size) throw new Error("下载的图片内容为空");
+      return { buffer: await new Blob(chunks).arrayBuffer(), contentType };
+    } finally { if (isHttpUrl(referer)) await clearTemporaryRefererRule(id); }
+  });
+  const tail = operation.catch(() => {});
+  fetchingUrls.set(url, tail);
+  try { return await operation; }
+  finally { if (fetchingUrls.get(url) === tail) fetchingUrls.delete(url); }
 }
 
 async function clearTemporaryRefererRule(ruleId) {
@@ -225,44 +225,29 @@ async function clearTemporaryRefererRule(ruleId) {
   }
 }
 
-async function fetchImageBinary(candidateUrl, fallbackUrl, { signal, preferHighRes = true } = {}) {
-  const attempts = [];
-  if (preferHighRes && isHttpUrl(candidateUrl)) attempts.push(candidateUrl);
-  if (isHttpUrl(fallbackUrl) && !attempts.includes(fallbackUrl)) attempts.push(fallbackUrl);
-  if (!attempts.length && isHttpUrl(candidateUrl)) attempts.push(candidateUrl);
-
-  let lastError = "无法下载图片";
-  for (const url of attempts) {
-    try {
-      const response = await fetch(url, {
-        method: "GET",
-        credentials: "include",
-        signal,
-      });
-      if (!response.ok) {
-        lastError = `图片返回 HTTP ${response.status}`;
-        continue;
-      }
-      const contentType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-      if (contentType.startsWith("text/") || contentType.includes("json")) {
-        lastError = "目标地址返回了非图片内容";
-        continue;
-      }
-      const buffer = await response.arrayBuffer();
-      if (!buffer || buffer.byteLength < 64) {
-        lastError = "下载的图片内容为空";
-        continue;
-      }
-      return { buffer, contentType, resolvedUrl: url };
-    } catch (error) {
-      if (error?.name === "AbortError") throw error;
-      lastError = error?.message || "网络读取失败";
-    }
+async function fetchImageBinary(candidate, fallback, { signal, preferHighRes = true, referer = "" } = {}) {
+  const urls = new Set((preferHighRes ? [candidate, fallback] : [fallback, candidate]).filter(isHttpUrl));
+  let lastError = new Error("图片地址无效。");
+  for (const url of urls) {
+    signal?.throwIfAborted();
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(() => controller.abort(new Error("图片读取超时，请重试。")), 25000);
+    try { return await fetchWithReferer(url, referer, controller.signal); }
+    catch (error) { signal?.throwIfAborted(); lastError = error; }
+    finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); }
   }
-  throw new Error(lastError);
+  throw lastError;
 }
 
-function extractInlineImageData(item) {
+async function extractInlineImageData(item) {
+  if (item.captureKey) {
+    const key = "collector_pixels_" + item.captureKey;
+    const value = (await chrome.storage.session.get(key))[key];
+    if (!value) throw new Error("截图已过期，请重新框选。");
+    return { base64: value.slice(value.indexOf(",") + 1), contentType: item.mime || "image/png" };
+  }
   const inlineBase64 = typeof item?.inlineBase64 === "string" && item.inlineBase64 ? item.inlineBase64 : "";
   if (inlineBase64) {
     return { base64: inlineBase64, contentType: item.mime || "image/png" };
@@ -275,9 +260,27 @@ function extractInlineImageData(item) {
   return null;
 }
 
+function compactItem(item) {
+  const clean = { ...item };
+  if (clean.url?.startsWith("data:image/")) {
+    delete clean.inlineBase64;
+    if (clean.fallbackUrl === clean.url) delete clean.fallbackUrl;
+    if (clean.previewUrl === clean.url) delete clean.previewUrl;
+  }
+  return clean;
+}
+
+async function resolveRequestedItems(request) {
+  if (!Array.isArray(request.basketIds)) return (request.items || []).map(compactItem);
+  const stored = await chrome.storage.session.get(BASKET_STORAGE_KEY);
+  const basket = new Map((stored[BASKET_STORAGE_KEY] || []).map(item => [item.id, item]));
+  return request.basketIds.flatMap(id => basket.has(id) ? [compactItem(basket.get(id))] : []);
+}
+
 async function normalizeImageViaOffscreen(bufferOrBase64, contentType, options = {}) {
   await ensureOffscreenDocument();
   const base64 = typeof bufferOrBase64 === "string" ? bufferOrBase64 : arrayBufferToBase64(bufferOrBase64);
+  if (base64.length > Math.ceil(MAX_SOURCE_BYTES / 3) * 4) throw new Error("原图超过 24 MiB。");
   const result = await chrome.runtime.sendMessage({
     type: MSG.OFFSCREEN_NORMALIZE_IMAGE,
     payload: {
@@ -290,6 +293,14 @@ async function normalizeImageViaOffscreen(bufferOrBase64, contentType, options =
   });
   if (!result || !result.ok) {
     throw new Error(result?.error || "图片格式标准化失败");
+  }
+  if (result.token) {
+    result.files = [];
+    for (let index = 0; index < result.count; index++) {
+      const part = await chrome.runtime.sendMessage({ type: "OFFSCREEN_READ_PART", payload: { token: result.token, index } });
+      if (!part?.ok) throw new Error("切片读取中断，请重试。");
+      result.files.push(part.file);
+    }
   }
   return result;
 }
@@ -308,10 +319,22 @@ async function cropImageViaOffscreen(dataUrl, rect) {
 
 // ---- Workspace Discovery & Bridge Injection ----
 
+let probeSequence = 0;
+const latestProbe = new Map();
+
 async function probeWorkspaceTab(tab, knownOrigins = []) {
   if (!tab?.id || !isHttpUrl(tab.url)) return null;
   const origin = normalizeOrigin(tab.url);
-  const queryTab = async () => chrome.tabs.sendMessage(tab.id, { type: MSG.PAGE_GET_WORKSPACE_STATE });
+  if (!isWorkspaceOriginAllowed(origin, knownOrigins)) return null;
+  const sequence = ++probeSequence;
+  latestProbe.set(tab.id, sequence);
+  let frame;
+  try {
+    [frame] = await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: () => location.origin });
+  } catch { return null; }
+  if (!frame?.documentId || frame.result !== origin) return null;
+  const target = { documentId: frame.documentId };
+  const queryTab = () => chrome.tabs.sendMessage(tab.id, { type: MSG.PAGE_GET_WORKSPACE_STATE }, target);
 
   let response = null;
   try {
@@ -337,6 +360,8 @@ async function probeWorkspaceTab(tab, knownOrigins = []) {
     const bridgeReady = Boolean(response.bridgeReady || response.state);
     const record = {
       tabId: tab.id,
+      documentId: frame.documentId,
+      protocolVersion: response.protocolVersion,
       origin,
       url: tab.url,
       title: tab.title || "",
@@ -344,9 +369,10 @@ async function probeWorkspaceTab(tab, knownOrigins = []) {
       state: response.state || null,
       updatedAt: Date.now(),
     };
-    workspaceTabs.set(tab.id, record);
+    if (latestProbe.get(tab.id) === sequence) workspaceTabs.set(tab.id, record);
     return record;
   }
+  if (latestProbe.get(tab.id) === sequence) workspaceTabs.delete(tab.id);
   return null;
 }
 
@@ -371,17 +397,6 @@ async function discoverWorkspaceTabs() {
   });
 }
 
-async function findTargetWorkspaceTab(preferredTabId = null) {
-  const all = await discoverWorkspaceTabs();
-  if (preferredTabId) {
-    const match = all.find((item) => item.tabId === preferredTabId);
-    if (match) return match;
-  }
-  const authenticated = all.find((item) => item.state?.authenticated);
-  if (authenticated) return authenticated;
-  return all[0] || null;
-}
-
 async function getCaptureSession(tabId) {
   if (!tabId) return null;
   const key = `capture_session_${tabId}`;
@@ -397,70 +412,66 @@ async function setCaptureSession(tabId, session) {
 
 // ---- Streaming Transfer to Workspace Tab ----
 
-async function deliverFilesToTab(tabId, transferMeta, normalizedFiles, onProgress) {
-  const { transferId, targetKind, slot, sourceUrl, sourceTitle, sourceSite, productMeta = null } = transferMeta;
-  const cleanSlot = normalizeTargetSlot(slot);
-  const startResp = await sendTabMessageWithRetry(tabId, {
-    type: MSG.PAGE_TRANSFER_START,
-    payload: {
-      transferId,
-      targetKind,
-      slot: cleanSlot,
-      totalCount: normalizedFiles.length,
-      sourceUrl,
-      sourceTitle,
-      sourceSite,
-      productMeta,
-    },
-  });
-  if (!startResp?.ok) {
-    throw new Error(startResp?.error || "工作台页面未响应传输初始化");
-  }
+function accountOf(tab) {
+  return String(tab?.state?.userId || tab?.state?.username || "");
+}
 
-  for (let index = 0; index < normalizedFiles.length; index += 1) {
-    const file = normalizedFiles[index];
-    onProgress?.({
-      stage: "sending",
-      current: index + 1,
-      total: normalizedFiles.length,
-      message: `正在投递到工作台 ${index + 1} / ${normalizedFiles.length}…`,
-    });
-    const fileResp = await sendTabMessageWithRetry(tabId, {
-      type: MSG.PAGE_TRANSFER_FILE,
-      payload: {
-        transferId,
-        index,
-        totalCount: normalizedFiles.length,
-        name: file.name,
-        type: file.mime,
-        base64: file.base64,
-      },
-    });
-    if (!fileResp?.ok) {
-      await chrome.tabs.sendMessage(tabId, {
-        type: MSG.PAGE_TRANSFER_ABORT,
-        payload: { transferId, reason: fileResp?.error || "文件传输失败" },
-      }).catch(() => {});
-      throw new Error(fileResp?.error || "投递文件到工作台失败");
+async function sendToWorkspace(tab, type, payload) {
+  const settings = await getSettings();
+  if (!isWorkspaceOriginAllowed(tab.origin, settings.workspaceOrigins)) throw new Error("工作台已解绑，批次已保留。");
+  return chrome.tabs.sendMessage(tab.tabId, { type, payload, protocolVersion: EXTENSION_PROTOCOL_VERSION, workspaceOrigin: tab.origin }, { documentId: tab.documentId });
+}
+
+async function deliverFilesToTab(tab, record, controller, onProgress, retryUncertain = false) {
+  const { files, targetKind, slot, sourceUrl, sourceTitle, sourceSite, productMeta, account } = record;
+  const transferId = record.attemptId || record.transferId;
+  const check = () => controller.signal.throwIfAborted();
+  const status = () => sendToWorkspace(tab, MSG.PAGE_TRANSFER_STATUS, { transferId, account });
+  let ack;
+  if (record.phase === "committing") {
+    ack = await status();
+    if (["unknown", "uncertain"].includes(ack?.status)) {
+      if (!retryUncertain) return { ok: false, needsReconciliation: true, error: "上次提交的结果无法确认。请查看原工作台草稿，确认本批素材全部未接收后才重新发送。" };
+      record.phase = "ready";
+      record.attemptId = crypto.randomUUID();
+      await savePendingTransfer(record, { payloadChanged: false });
+      return deliverFilesToTab(tab, record, controller, onProgress);
     }
+  } else {
+    check();
+    const meta = { transferId, account, targetKind, slot, sourceUrl, sourceTitle, sourceSite, productMeta, totalCount: files.length };
+    const start = await sendToWorkspace(tab, MSG.PAGE_TRANSFER_START, meta);
+    if (!start?.ok) throw new Error(start?.error || "工作台暂未就绪。");
+    try {
+      for (const [index, file] of files.entries()) {
+        check();
+        onProgress?.({ stage: "sending", current: index + 1, total: files.length, message: "正在投递图片 " + (index + 1) + " / " + files.length });
+        const response = await sendToWorkspace(tab, MSG.PAGE_TRANSFER_FILE, {
+          transferId, account, index, totalCount: files.length, name: file.name, type: file.mime, base64: file.base64,
+          sourceUrl: file.sourceUrl, sourceSite: file.sourceSite, sourceTitle: file.sourceTitle,
+        });
+        if (!response?.ok) throw new Error(response?.error || "文件投递中断。");
+      }
+      check();
+      record.phase = "committing";
+      await savePendingTransfer(record, { payloadChanged: false });
+      check();
+    } catch (error) {
+      await sendToWorkspace(tab, MSG.PAGE_TRANSFER_ABORT, { transferId }).catch(() => {});
+      throw error;
+    }
+    controller.committed = true;
+    ack = await sendToWorkspace(tab, MSG.PAGE_TRANSFER_COMMIT, meta);
   }
-
-  const commitResp = await sendTabMessageWithRetry(tabId, {
-    type: MSG.PAGE_TRANSFER_COMMIT,
-    payload: {
-      transferId,
-      targetKind,
-      slot: cleanSlot,
-      sourceUrl,
-      sourceTitle,
-      sourceSite,
-      productMeta,
-    },
-  });
-  if (!commitResp?.ok) {
-    throw new Error(commitResp?.error || "工作台未能完成导入");
+  for (let poll = 0; ack?.status === "processing" && poll < 12; poll++) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    ack = await status();
   }
-  return commitResp;
+  if (!ack || ["processing", "unknown", "uncertain", "destination_changed"].includes(ack.status)) {
+    throw new Error(ack?.error || "工作台仍在处理或结果待确认，请稍后点击继续导入。");
+  }
+  if (!ack.ok && !ack.acceptedIndices) return { ...ack, acceptedIndices: [], importedCount: 0 };
+  return ack;
 }
 
 // ---- Core Import Orchestration ----
@@ -476,24 +487,8 @@ async function extractAndNormalizeItems({
   preferHighRes = true,
   controller,
   emitProgress,
+  onFile,
 }) {
-  // Group Referer DNR rules per unique sourceUrl so mixed cross-site basket imports work seamlessly
-  const urlsByReferer = new Map();
-  for (const item of items) {
-    if (extractInlineImageData(item)) continue;
-    const referer = isHttpUrl(item.sourceUrl) ? item.sourceUrl : sourceUrl;
-    if (!isHttpUrl(referer)) continue;
-    if (!urlsByReferer.has(referer)) urlsByReferer.set(referer, []);
-    if (item.url) urlsByReferer.get(referer).push(item.url);
-    if (item.fallbackUrl) urlsByReferer.get(referer).push(item.fallbackUrl);
-  }
-  const activeRuleIds = [];
-  for (const [referer, urls] of urlsByReferer.entries()) {
-    const ruleId = nextDnrRuleId();
-    activeRuleIds.push(ruleId);
-    await setTemporaryRefererRule(ruleId, referer, urls);
-  }
-
   const perItemOutputs = [];
   const failedItems = [];
   const stats = {
@@ -502,117 +497,117 @@ async function extractAndNormalizeItems({
     convertedCount: 0,
   };
   const outputCap = Math.max(items.length, Math.min(30, Number(maxOutputCount) || 20));
-  let extraSliceBudget = Math.max(0, outputCap - items.length);
+  const budgets = sliceBudgets(items, outputCap, splitTallImages);
+  let normalizedBytes = 0;
 
-  try {
-    const queue = items.map((item, idx) => ({ item, idx }));
-    let completed = 0;
+  const queue = items.map((item, idx) => ({ item, idx }));
+  let completed = 0;
 
-    const worker = async () => {
-      while (queue.length && !controller.signal.aborted) {
-        const entry = queue.shift();
-        if (!entry) break;
-        const { item, idx } = entry;
-        emitProgress?.({
-          stage: "downloading",
-          current: completed + 1,
-          total: items.length,
-          message: `正在提取并标准化第 ${completed + 1} / ${items.length} 张…`,
-        });
-        try {
-          const inlineData = extractInlineImageData(item);
-          let payloadSource;
-          let contentType;
-          if (inlineData) {
-            payloadSource = inlineData.base64;
-            contentType = inlineData.contentType;
-          } else {
-            const downloaded = await fetchImageBinary(item.url, item.fallbackUrl, {
-              signal: controller.signal,
-              preferHighRes,
-            });
-            payloadSource = downloaded.buffer;
-            contentType = downloaded.contentType;
-          }
-          if (controller.signal.aborted) break;
-
-          const allowSplit = Boolean(splitTallImages) && extraSliceBudget > 0;
-          const maxSlicesForItem = allowSplit ? Math.min(6, 1 + extraSliceBudget) : 1;
-          const normalized = await normalizeImageViaOffscreen(payloadSource, contentType, {
-            splitTallImages: allowSplit,
-            maxSlices: maxSlicesForItem,
-            forceNonWebp,
+  const worker = async () => {
+    while (queue.length && !controller.signal.aborted) {
+      const entry = queue.shift();
+      if (!entry) break;
+      const { item, idx } = entry;
+      emitProgress?.({
+        stage: "downloading",
+        current: completed + 1,
+        total: items.length,
+        message: `正在提取并标准化第 ${completed + 1} / ${items.length} 张…`,
+      });
+      try {
+        const inlineData = await extractInlineImageData(item);
+        let payloadSource;
+        let contentType;
+        if (inlineData) {
+          payloadSource = inlineData.base64;
+          contentType = inlineData.contentType;
+        } else {
+          const downloaded = await fetchImageBinary(item.url, item.fallbackUrl, {
+            signal: controller.signal,
+            preferHighRes, referer: item.sourceUrl || sourceUrl,
           });
-
-          const outList = Array.isArray(normalized.files) && normalized.files.length ? normalized.files : [normalized];
-          if (normalized.split && outList.length > 1) {
-            const consumedExtra = Math.max(0, outList.length - 1);
-            extraSliceBudget = Math.max(0, extraSliceBudget - consumedExtra);
-            stats.splitSourceCount += 1;
-            stats.splitCreatedCount += outList.length;
-          }
-
-          const itemSite = item.sourceSite || sourceSite || (item.isCapture ? "网页截图" : "采集参考图");
-          const prefix = sanitizeFilename(itemSite, "采集参考图");
-          perItemOutputs[idx] = outList.map((fileItem, subIdx) => {
-            if (fileItem.converted) stats.convertedCount += 1;
-            const ext = extensionForMime(fileItem.mime);
-            const suffix = outList.length > 1 ? `-${idx + 1}-第${subIdx + 1}屏` : `-${idx + 1}`;
-            return {
-              name: `${prefix}${suffix}.${ext}`,
-              mime: fileItem.mime,
-              base64: fileItem.base64,
-              width: fileItem.width,
-              height: fileItem.height,
-              size: fileItem.size,
-              converted: Boolean(fileItem.converted),
-            };
-          });
-        } catch (error) {
-          if (error?.name === "AbortError") break;
-          failedItems.push({
-            id: item.id,
-            url: item.url,
-            fallbackUrl: item.fallbackUrl,
-            sourceUrl: item.sourceUrl || sourceUrl,
-            sourceSite: item.sourceSite || sourceSite,
-            error: error?.message || "提取失败",
-          });
-        } finally {
-          completed += 1;
+          payloadSource = downloaded.buffer;
+          contentType = downloaded.contentType;
         }
+        if (controller.signal.aborted) break;
+
+        const maxSlicesForItem = budgets[idx];
+        const normalized = await normalizeImageViaOffscreen(payloadSource, contentType, {
+          splitTallImages: maxSlicesForItem > 1,
+          maxSlices: maxSlicesForItem,
+          forceNonWebp,
+        });
+
+        const outList = Array.isArray(normalized.files) && normalized.files.length ? normalized.files : [normalized];
+        const bytes = outList.reduce((n, file) => n + file.size, 0);
+        if (normalizedBytes + bytes > MAX_BATCH_BYTES) throw new Error("本批图片超过 128 MiB，请分批操作。");
+        normalizedBytes += bytes;
+        if (normalized.split && outList.length > 1) {
+          stats.splitSourceCount += 1;
+          stats.splitCreatedCount += outList.length;
+        }
+
+        const itemSite = item.sourceSite || sourceSite || (item.isCapture ? "网页截图" : "采集参考图");
+        const prefix = sanitizeFilename(itemSite, "采集参考图");
+        perItemOutputs[idx] = outList.map((fileItem, subIdx) => {
+          if (fileItem.converted) stats.convertedCount += 1;
+          const ext = extensionForMime(fileItem.mime);
+          const suffix = outList.length > 1 ? `-${idx + 1}-第${subIdx + 1}屏` : `-${idx + 1}`;
+          return {
+            sourceId: item.id,
+            sourceUrl: item.sourceUrl || sourceUrl,
+            sourceSite: itemSite,
+            sourceTitle: item.sourceTitle || "",
+            name: `${prefix}${suffix}.${ext}`,
+            mime: fileItem.mime,
+            base64: fileItem.base64,
+            width: fileItem.width,
+            height: fileItem.height,
+            size: fileItem.size,
+            converted: Boolean(fileItem.converted),
+          };
+        });
+        if (onFile) {
+          for (const [part, file] of perItemOutputs[idx].entries()) {
+            controller.signal.throwIfAborted();
+            await onFile(file, idx, part);
+            delete file.base64;
+          }
+        }
+      } catch (error) {
+        delete perItemOutputs[idx];
+        if (error?.name === "AbortError") break;
+        failedItems.push({
+          id: item.id,
+          error: error?.message || "提取失败",
+        });
+      } finally {
+        completed += 1;
       }
-    };
-
-    const concurrency = Math.min(3, items.length);
-    await Promise.all(Array.from({ length: concurrency }, () => worker()));
-
-    if (controller.signal.aborted) {
-      return { aborted: true, readyFiles: [], failedItems, stats };
     }
-    const readyFiles = perItemOutputs.flat().filter(Boolean).slice(0, outputCap);
-    return { aborted: false, readyFiles, failedItems, stats };
-  } finally {
-    for (const ruleId of activeRuleIds) {
-      await clearTemporaryRefererRule(ruleId);
-    }
+  };
+
+  const concurrency = Math.min(3, items.length);
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+  if (controller.signal.aborted) {
+    return { aborted: true, readyFiles: [], failedItems, stats };
   }
+  const readyFiles = perItemOutputs.flat().filter(Boolean);
+  return { aborted: false, readyFiles, failedItems, stats };
 }
 
 async function prepareDownloadFiles(request) {
   const {
     importId = `dl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    items = [],
     sourceUrl = "",
     sourceSite = "",
     splitTallImages = false,
   } = request || {};
 
-  if (!Array.isArray(items) || !items.length) {
-    return { ok: false, error: "请先选择至少一张图片。" };
-  }
 
-  const settings = await getSettings();
+
+  if (activeImportCancels.has(importId)) return { ok: false, error: "该批次正在处理中。" };
   const controller = new AbortController();
   activeImportCancels.set(importId, controller);
 
@@ -624,13 +619,20 @@ async function prepareDownloadFiles(request) {
   };
 
   try {
+    const items = await resolveRequestedItems(request);
+    if (!items.length) return { ok: false, error: "所选素材已移除，请重新选择。" };
+    const settings = await getSettings();
     const { aborted, readyFiles, failedItems, stats } = await extractAndNormalizeItems({
       importId,
       items,
       sourceUrl,
       sourceSite,
       splitTallImages,
-      maxOutputCount: Math.max(items.length, 30),
+      maxOutputCount: 30,
+      onFile: async (file, index, part) => {
+        const ack = await chrome.runtime.sendMessage({ type: MSG.BG_DOWNLOAD_FILE, payload: { importId, file, index, part } });
+        if (!ack?.ok) throw new Error("下载侧栏已关闭或无法接收图片。");
+      },
       forceNonWebp: false,
       preferHighRes: settings.preferHighRes !== false,
       controller,
@@ -646,7 +648,7 @@ async function prepareDownloadFiles(request) {
     }
     return {
       ok: true,
-      files: readyFiles,
+      fileCount: readyFiles.length,
       failedItems,
       stats: { ...stats, totalFiles: readyFiles.length },
     };
@@ -655,10 +657,30 @@ async function prepareDownloadFiles(request) {
   }
 }
 
+const basketImports = new Set();
+
+function notifyWorkspaceUpdated() {
+  chrome.runtime.sendMessage({ type: MSG.BG_WORKSPACE_UPDATED }).catch(() => {});
+}
+
 async function runImportBatch(request) {
+  const ids = request.fromBasket ? request.basketIds || request.items?.map(item => item.id) || [] : [];
+  if (ids.some(id => basketImports.has(id))) return { ok: false, error: "另一侧栏正在导入这些素材。" };
+  ids.forEach(id => basketImports.add(id));
+  try {
+    const result = await processImportBatch(request);
+    if (ids.length && result.queued && result.confirmedIds?.length) {
+      try { await changeBasket({ type: "remove", ids: result.confirmedIds }); }
+      catch (error) { result.basketError = "素材已暂存，采图篮清理失败：" + error.message; }
+    }
+    if (result.queued || result.delivered || result.pendingCount) notifyWorkspaceUpdated();
+    return result;
+  } finally { ids.forEach(id => basketImports.delete(id)); }
+}
+
+async function processImportBatch(request) {
   const {
     importId = `imp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    items = [],
     targetKind: rawKind = "replica",
     slot = "reference",
     sourceUrl = "",
@@ -671,14 +693,14 @@ async function runImportBatch(request) {
     activeTabId = null,
   } = request || {};
 
-  const targetKind = normalizeTargetKind(rawKind);
+  if (!Object.hasOwn(COMMERCE_TARGETS, rawKind) || !["reference", "product"].includes(slot) ||
+      (slot === "product" && !COMMERCE_TARGETS[rawKind].supportsProductSlot)) return { ok: false, error: "未知的工作台目标或槽位。" };
+  const targetKind = rawKind;
   const targetDef = COMMERCE_TARGETS[targetKind];
   const cleanSlot = slotMetaForTarget(targetKind, normalizeTargetSlot(slot)).slot;
-  if (!Array.isArray(items) || !items.length) {
-    return { ok: false, error: "请先选择至少一张图片。" };
-  }
 
-  const settings = await getSettings();
+
+  if (activeImportCancels.has(importId)) return { ok: false, error: "该批次正在处理中。" };
   const controller = new AbortController();
   activeImportCancels.set(importId, controller);
 
@@ -690,9 +712,12 @@ async function runImportBatch(request) {
   };
 
   try {
+    const items = await resolveRequestedItems(request);
+    if (!items.length) return { ok: false, error: "所选素材已移除，请重新选择。" };
+    const settings = await getSettings();
     const { aborted, readyFiles, failedItems, stats } = await extractAndNormalizeItems({
       importId,
-      items,
+      items: items.slice(0, Math.max(0, Math.min(20, maxOutputCount))),
       sourceUrl,
       sourceSite,
       splitTallImages,
@@ -714,143 +739,139 @@ async function runImportBatch(request) {
       };
     }
 
-    const session = activeTabId ? await getCaptureSession(activeTabId) : null;
+    const session = activeTabId && !request.fromBasket ? await getCaptureSession(activeTabId) : null;
     const preferredId = preferredWorkspaceTabId || session?.sourceTabId || null;
-    const targetTab = await findTargetWorkspaceTab(preferredId);
-    const transferMeta = {
-      transferId: importId,
-      targetKind,
-      slot: cleanSlot,
-      sourceUrl,
-      sourceTitle,
-      sourceSite,
-      productMeta,
+    const workspaces = await discoverWorkspaceTabs();
+    const defaultOrigin = normalizeOrigin(settings.defaultWorkspaceUrl);
+    const candidates = defaultOrigin ? workspaces.filter(tab => tab.origin === defaultOrigin) : workspaces;
+    const targetTab = preferredId ? workspaces.find(tab => tab.tabId === preferredId)
+      : candidates.length === 1 ? candidates[0] : null;
+    const sourceSession = preferredId && preferredId === session?.sourceTabId ? session : null;
+    const workspaceOrigin = request.workspaceOrigin || sourceSession?.sourceOrigin ||
+      targetTab?.origin || normalizeOrigin(settings.defaultWorkspaceUrl);
+    const account = String(request.account || sourceSession?.account || accountOf(targetTab));
+    const documentId = request.workspaceDocumentId || sourceSession?.sourceDocumentId || targetTab?.documentId;
+    const record = {
+      fromBasket: Boolean(request.fromBasket),
+      transferId: importId, targetKind, slot: cleanSlot, sourceUrl, sourceTitle, sourceSite, productMeta,
+      workspaceOrigin, account, targetTabId: preferredId || targetTab?.tabId || null,
+      documentId, files: readyFiles, createdAt: Date.now(),
     };
-
-    if (targetTab && targetTab.state?.authenticated) {
-      if (settings.autoSwitchToWorkspace !== false && targetKind === "canvas") {
-        await chrome.tabs.update(targetTab.tabId, { active: true }).catch(() => {});
-        const tabInfo = await chrome.tabs.get(targetTab.tabId).catch(() => null);
-        if (tabInfo?.windowId) {
-          await chrome.windows.update(tabInfo.windowId, { focused: true }).catch(() => {});
-        }
+    controller.signal.throwIfAborted();
+    await savePendingTransfer(record);
+    if (controller.signal.aborted) {
+      await deletePendingTransfer(importId);
+      return { ok: false, aborted: true };
+    }
+    const ownedIds = [...new Set(readyFiles.map(file => file.sourceId))];
+    const queued = { ok: true, queued: true, transferId: importId, savedCount: readyFiles.length, confirmedIds: ownedIds,
+      failedItems, stats: { ...stats, totalFiles: readyFiles.length } };
+    if (!targetTab?.state?.authenticated || !account || targetTab.origin !== workspaceOrigin || accountOf(targetTab) !== account ||
+        targetTab.documentId !== documentId || targetTab.protocolVersion !== EXTENSION_PROTOCOL_VERSION) {
+      if (!preferredId && !targetTab && isHttpUrl(settings.defaultWorkspaceUrl)) {
+        await chrome.tabs.create({ url: settings.defaultWorkspaceUrl, active: true }).catch(() => {});
       }
-      const ack = await deliverFilesToTab(targetTab.tabId, transferMeta, readyFiles, emitProgress);
-      if (settings.autoSwitchToWorkspace !== false && targetKind !== "canvas") {
-        await chrome.tabs.update(targetTab.tabId, { active: true }).catch(() => {});
-        const tabInfo = await chrome.tabs.get(targetTab.tabId).catch(() => null);
-        if (tabInfo?.windowId) {
-          await chrome.windows.update(tabInfo.windowId, { focused: true }).catch(() => {});
-        }
+      return { ...queued, message: "素材已暂存。请在指定工作台登录、确认账号及版本后继续导入。" };
+    }
+    if (settings.autoSwitchToWorkspace !== false && targetKind === "canvas") await focusWorkspace(targetTab.tabId);
+    let ack;
+    try {
+      ack = await deliverFilesToTab(targetTab, record, controller, emitProgress);
+    } catch (error) {
+      if (controller.signal.aborted && !controller.committed) {
+        await deletePendingTransfer(importId);
+        return { ok: false, aborted: true };
       }
-      return {
-        ok: true,
-        delivered: true,
-        importedCount: ack.importedCount ?? readyFiles.length,
-        filledProductName: Boolean(ack.filledProductName),
-        filledProductNotes: Boolean(ack.filledProductNotes),
-        failedItems,
-        stats: { ...stats, totalFiles: readyFiles.length },
-        targetKind,
-        slot: cleanSlot,
-        workspaceTitle: targetTab.state?.siteName || targetTab.origin,
-      };
+      return { ...queued, message: "素材已暂存。" + error.message };
     }
-
-    const workspaceUrl = targetTab?.url || settings.defaultWorkspaceUrl || "";
-    await savePendingTransfer({
-      ...transferMeta,
-      workspaceOrigin: normalizeOrigin(workspaceUrl),
-      files: readyFiles,
-    });
-
-    if (targetTab && !targetTab.state?.authenticated) {
-      await chrome.tabs.update(targetTab.tabId, { active: true }).catch(() => {});
-      const waitMsg = targetTab.bridgeReady === false
-        ? `已提取并暂存 ${readyFiles.length} 张图片。工作台页面尚未就绪，请刷新工作台（或确认站点已更新支持采图助手）后再点击「继续导入」。`
-        : `已提取并暂存 ${readyFiles.length} 张图片。请先在工作台登录，登录后点击「继续导入」。`;
-      return {
-        ok: true,
-        queued: true,
-        transferId: importId,
-        savedCount: readyFiles.length,
-        failedItems,
-        stats: { ...stats, totalFiles: readyFiles.length },
-        message: waitMsg,
-      };
+    let receipt;
+    try { receipt = partitionReceipt(readyFiles, ack); }
+    catch (error) { return { ...queued, message: error.message }; }
+    const { acceptedIds, remaining } = receipt;
+    // Keep unaccepted slices of partially accepted originals in the outbox. Entirely
+    // rejected originals still belong to the panel, including their original order.
+    const acceptedSet = new Set(acceptedIds);
+    const leftover = remaining.filter(file => acceptedSet.has(file.sourceId));
+    if (request.keepRejected) leftover.push(...remaining.filter(file => !acceptedSet.has(file.sourceId)));
+    if (record.fromBasket && acceptedIds.length) {
+      try { await changeBasket({ type: "remove", ids: acceptedIds }); }
+      catch (error) {
+        return { ...queued, confirmedIds: [], basketError: "工作台已回执，采图篮清理失败。请在本批次点击继续导入以核对结果：" + error.message };
+      }
     }
-
-    if (isHttpUrl(workspaceUrl)) {
-      await chrome.tabs.create({ url: workspaceUrl, active: true });
-      return {
-        ok: true,
-        queued: true,
-        transferId: importId,
-        savedCount: readyFiles.length,
-        failedItems,
-        stats: { ...stats, totalFiles: readyFiles.length },
-        message: `已打开工作台并暂存 ${readyFiles.length} 张图片，页面就绪后将自动导入。`,
-      };
-    }
-
+    if (leftover.length) await savePendingTransfer({ ...record, files: leftover, phase: "ready", attemptId: crypto.randomUUID() });
+    else await deletePendingTransfer(importId);
+    const rejected = new Set(remaining.filter(file => !acceptedSet.has(file.sourceId)).map(file => file.sourceId));
+    if (settings.autoSwitchToWorkspace !== false && acceptedIds.length && targetKind !== "canvas") await focusWorkspace(targetTab.tabId);
     return {
-      ok: true,
-      queued: true,
-      transferId: importId,
-      savedCount: readyFiles.length,
-      failedItems,
-      stats: { ...stats, totalFiles: readyFiles.length },
-      needsWorkspaceBinding: true,
-      message: `已提取并暂存 ${readyFiles.length} 张图片。请打开你的工作台页面后点击「继续导入」。`,
+      ok: Boolean(ack.ok), delivered: Boolean(ack.ok), importedCount: ack.importedCount, confirmedIds: acceptedIds,
+      error: ack.error, failedItems: [...failedItems, ...items.filter(item => rejected.has(item.id)).map(item => ({ id: item.id, error: ack.error || "工作台未接收" }))],
+      stats, targetKind, slot: cleanSlot, pendingCount: leftover.length,
     };
-  } finally {
-    activeImportCancels.delete(importId);
-  }
+  } finally { activeImportCancels.delete(importId); }
 }
 
-async function tryResumePendingTransfer(transferId, targetTabId = null) {
-  if (!transferId || resumingTransferIds.has(transferId)) {
-    return { ok: false, inProgress: true, error: "该暂存批次正在续传中，请稍候。" };
+async function focusWorkspace(tabId) {
+  const tab = await chrome.tabs.update(tabId, { active: true }).catch(() => null);
+  if (tab?.windowId) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+}
+
+async function tryResumePendingTransfer(transferId, targetTabId, options = {}) {
+  if (!transferId || resumingTransferIds.has(transferId) || activeImportCancels.has(transferId)) {
+    return { ok: false, error: "该批次正在处理中。" };
   }
   resumingTransferIds.add(transferId);
   try {
     const record = await getPendingTransfer(transferId);
-    if (!record || !Array.isArray(record.files) || !record.files.length) {
-      return { ok: false, error: "暂存批次已过期或不存在。" };
+    if (!record?.files?.length) return { ok: false, error: "暂存批次已过期或不存在。" };
+    if (!targetTabId && !record.targetTabId) return { ok: false, error: "请在设置中选择接收这批素材的工作台。" };
+    const workspaces = await discoverWorkspaceTabs();
+    const tab = workspaces.find(item => item.tabId === (targetTabId || record.targetTabId));
+    const account = accountOf(tab);
+    if (!tab?.state?.authenticated || !account) return { ok: false, error: "请在设置中选择已登录的工作台。" };
+    if (tab.protocolVersion !== EXTENSION_PROTOCOL_VERSION) return { ok: false, error: "请更新并刷新工作台，再继续导入。" };
+    const changed = (record.workspaceOrigin && record.workspaceOrigin !== tab.origin) || (record.account && record.account !== account) ||
+      (record.targetTabId && record.targetTabId !== tab.tabId);
+    const destination = { origin: tab.origin, account, tabId: tab.tabId, documentId: tab.documentId };
+    const confirmed = targetTabId === tab.tabId && options.confirmOrigin === tab.origin &&
+      options.confirmAccount === account && options.confirmDocumentId === tab.documentId;
+    const reloaded = record.documentId && record.documentId !== tab.documentId;
+    if ((changed || (reloaded && record.phase !== "committing")) && !confirmed) {
+      return { ok: false, needsConfirmation: true, ...destination,
+        error: "目标工作台已变更。确认导入 " + tab.origin + "（" + (tab.state.username || account) + "）的当前页面？" };
     }
-    const targetTab = await findTargetWorkspaceTab(targetTabId);
-    if (!targetTab) {
-      return { ok: false, error: "未检测到已打开的工作台页面，请先打开工作台。" };
+    if (changed && record.phase === "committing") {
+      const original = workspaces.find(item => item.tabId === record.targetTabId && item.origin === record.workspaceOrigin &&
+        item.state?.authenticated && accountOf(item) === record.account && item.protocolVersion === EXTENSION_PROTOCOL_VERSION);
+      if (original) {
+        const ack = await sendToWorkspace(original, MSG.PAGE_TRANSFER_STATUS, {
+          transferId: record.attemptId || record.transferId, account: record.account,
+        });
+        if (!["unknown", "uncertain"].includes(ack?.status)) {
+          return { ok: false, error: "原工作台仍可核对回执。请先在设置中选择原标签并点击「继续导入」。" };
+        }
+      }
+      if (!options.retryUncertain) {
+        return { ok: false, needsReconciliation: true, ...destination,
+          error: "原工作台无法返回上次回执。请核对原账号草稿，仅在确认整批均未接收后继续重新发送。" };
+      }
+      record.phase = "ready";
+      record.attemptId = crypto.randomUUID();
     }
-    if (!targetTab.state?.authenticated) {
-      await chrome.tabs.update(targetTab.tabId, { active: true }).catch(() => {});
-      return {
-        ok: false,
-        error: targetTab.bridgeReady === false
-          ? "工作台页面尚未就绪，请刷新工作台（或确认站点已更新支持采图助手）后再点击继续导入。"
-          : "请先在工作台完成登录，再点击继续导入。",
-      };
+    Object.assign(record, { targetTabId: tab.tabId, workspaceOrigin: tab.origin, account, documentId: tab.documentId });
+    await savePendingTransfer(record, { payloadChanged: false });
+    const ack = await deliverFilesToTab(tab, record, new AbortController(), undefined, confirmed && options.retryUncertain === true);
+    if (ack.needsReconciliation) return { ...ack, ...destination };
+    const { remaining, acceptedIds } = partitionReceipt(record.files, ack);
+    if (record.fromBasket && acceptedIds.length) {
+      await changeBasket({ type: "remove", ids: acceptedIds });
     }
-    const ack = await deliverFilesToTab(
-      targetTab.tabId,
-      {
-        transferId: record.transferId,
-        targetKind: record.targetKind,
-        slot: record.slot || "reference",
-        sourceUrl: record.sourceUrl || "",
-        sourceTitle: record.sourceTitle || "",
-        sourceSite: record.sourceSite || "",
-        productMeta: record.productMeta || null,
-      },
-      record.files,
-    );
-    await deletePendingTransfer(transferId);
-    await chrome.tabs.update(targetTab.tabId, { active: true }).catch(() => {});
-    chrome.runtime.sendMessage({ type: MSG.BG_WORKSPACE_UPDATED }).catch(() => {});
-    return { ok: true, importedCount: ack.importedCount ?? record.files.length, targetKind: record.targetKind };
-  } finally {
-    resumingTransferIds.delete(transferId);
-  }
+    if (remaining.length) await savePendingTransfer({ ...record, files: remaining, attemptId: crypto.randomUUID(), phase: "ready" });
+    else await deletePendingTransfer(transferId);
+    if (ack.ok) await focusWorkspace(tab.tabId);
+    notifyWorkspaceUpdated();
+    return { ok: ack.ok, importedCount: ack.importedCount, pendingCount: remaining.length, error: ack.error };
+  } finally { resumingTransferIds.delete(transferId); }
 }
 
 // ---- Active Tab Extraction Helper ----
@@ -864,16 +885,16 @@ async function ensureExtractorInjected(tabId) {
 
 async function isOwnWorkspaceTab(tab) {
   if (!tab?.id || !isHttpUrl(tab.url)) return false;
-  if (workspaceTabs.has(tab.id)) return true;
   const origin = normalizeOrigin(tab.url);
   if (!origin) return false;
   if (isOwnGleamStarHost(origin)) return true;
   const settings = await getSettings();
-  if (isWorkspaceOriginAllowed(origin, settings.workspaceOrigins)) return true;
+  if (settings.workspaceOrigins.includes(origin)) return true;
+  if (isBuiltinWorkspaceOrigin(origin)) return Boolean(await probeWorkspaceTab(tab, settings.workspaceOrigins));
   return false;
 }
 
-async function scanActiveTab(explicitTabId = null) {
+async function scanActiveTab(explicitTabId = null, scanId = "") {
   let tab = null;
   if (explicitTabId) {
     tab = await chrome.tabs.get(explicitTabId).catch(() => null);
@@ -903,7 +924,7 @@ async function scanActiveTab(explicitTabId = null) {
   }
   try {
     await ensureExtractorInjected(tab.id);
-    const result = await chrome.tabs.sendMessage(tab.id, { type: MSG.EXT_SCAN_PAGE });
+    const result = await chrome.tabs.sendMessage(tab.id, { type: MSG.EXT_SCAN_PAGE, payload: { scanId } });
     if (result?.isOwnWorkspace) {
       return {
         ok: false,
@@ -923,6 +944,7 @@ async function scanActiveTab(explicitTabId = null) {
       url: tab.url,
       title: tab.title || "",
       images: [],
+      needsSitePermission: !await chrome.permissions.contains({ origins: [originToMatchPattern(tab.url)] }).catch(() => true),
       error: error?.message || "无法读取当前网页，请刷新网页后重试。",
     };
   }
@@ -943,47 +965,54 @@ async function startAreaCapture(explicitTabId = null) {
     return { ok: false, error: "当前在工作台页面，请切到需要采图的外部网页后再使用区域截屏。" };
   }
 
-  let screenshotDataUrl = "";
+  let switched = false;
+  let documentId;
+  let settleSwitch;
+  const switchedTab = new Promise(resolve => { settleSwitch = resolve; });
+  const onActivated = info => {
+    if (info.windowId !== tab.windowId || info.tabId === tab.id) return;
+    switched = true;
+    settleSwitch({ ok: false, cancelled: true });
+    if (documentId) chrome.tabs.sendMessage(tab.id, { type: "EXT_CANCEL_AREA_CAPTURE" }, { documentId }).catch(() => {});
+  };
+  chrome.tabs.onActivated.addListener(onActivated);
   try {
-    if (!tab.active) {
-      await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
-      await new Promise((resolve) => setTimeout(resolve, 120));
-    }
-    screenshotDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
-  } catch (error) {
-    const msg = String(error?.message || "");
-    if (/permission|activeTab|<all_urls>|Cannot access/i.test(msg)) {
-      return {
-        ok: false,
-        needsCapturePermission: true,
-        error: "切页后截屏需授权：再点一次「截屏」开启跨页截屏，或在网页右键「框选区域截屏」/ 按 Alt+Shift+X 免授权直截。",
-      };
-    }
-    return { ok: false, error: msg || "无法捕获当前页面画面，请先点击左侧网页后重试。" };
-  }
-
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      files: ["content/area-capture.js"],
+    if (!tab.active) return { ok: false, error: "请切回要截取的标签页。" };
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id, frameIds: [0] }, files: ["content/area-capture.js"],
     });
-    const selection = await chrome.tabs.sendMessage(tab.id, {
-      type: MSG.EXT_START_AREA_CAPTURE,
-      payload: { screenshotDataUrl },
-    });
-    if (!selection?.ok || !selection.rect) {
-      return { ok: false, cancelled: Boolean(selection?.cancelled), error: selection?.error || "" };
-    }
+    documentId = frame.documentId;
+    if (switched) return { ok: false, cancelled: true };
+    const target = { tabId: tab.id, documentIds: [documentId] };
+    const selection = await Promise.race([
+      chrome.tabs.sendMessage(tab.id, { type: MSG.EXT_START_AREA_CAPTURE }, { documentId }), switchedTab,
+    ]);
+    if (!selection?.ok || !selection.rect) return selection || { ok: false, cancelled: true };
+    const checkView = async () => {
+      const current = await chrome.tabs.get(tab.id);
+      if (switched || !current.active || current.url !== tab.url) throw new Error("截图标签页已改变，请重新框选。");
+      const [view] = await chrome.scripting.executeScript({ target, func: () => document.hidden ? [] :
+        [innerWidth, innerHeight, devicePixelRatio, scrollX, scrollY, visualViewport.width, visualViewport.height,
+          visualViewport.offsetLeft, visualViewport.offsetTop, visualViewport.scale] });
+      if (JSON.stringify(view.result) !== JSON.stringify(selection.rect.view)) throw new Error("页面或缩放已改变，请重新框选。");
+    };
+    // Allow the selection overlay to leave the compositor before capturing the page.
+    await chrome.scripting.executeScript({ target, func: () => new Promise(resolve => {
+      setTimeout(resolve, 120);
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+    }) });
+    await checkView();
+    const screenshotDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    await checkView();
     const cropped = await cropImageViaOffscreen(screenshotDataUrl, selection.rect);
     const site = detectSite(tab.url);
     return {
       ok: true,
+      tabId: tab.id,
       item: {
         id: `cap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         url: cropped.dataUrl,
-        fallbackUrl: cropped.dataUrl,
-        previewUrl: cropped.dataUrl,
-        inlineBase64: cropped.base64,
+        sourceTitle: tab.title || "",
         mime: cropped.mime,
         width: cropped.width,
         height: cropped.height,
@@ -1006,20 +1035,46 @@ async function startAreaCapture(explicitTabId = null) {
       };
     }
     return { ok: false, error: msg || "区域截屏失败，请刷新当前网页后重试。" };
-  }
+  } finally { chrome.tabs.onActivated.removeListener(onActivated); }
 }
 
-async function appendSessionCapturedItem(tabId, item) {
-  if (!tabId || !item) return;
-  const key = `captured_items_${tabId}`;
-  try {
-    const data = await chrome.storage.session.get(key);
-    const prev = Array.isArray(data?.[key]) ? data[key] : [];
-    const next = [item, ...prev.filter((it) => it?.id !== item.id)].slice(0, 6);
-    await chrome.storage.session.set({ [key]: next });
-  } catch {
-    // Session storage quota exceeded for very large captures; sidepanel message still delivers live item
-  }
+let sessionWrite = Promise.resolve();
+function writeSession(action) {
+  const operation = sessionWrite.then(action);
+  sessionWrite = operation.catch(() => {});
+  return operation;
+}
+
+async function releaseUnusedCaptures(items) {
+  const captures = items.filter(item => item.captureKey);
+  if (!captures.length) return;
+  const keys = [BASKET_STORAGE_KEY, ...captures.map(item => "captured_items_" + item.captureTabId)];
+  const stored = await chrome.storage.session.get([...new Set(keys)]);
+  const used = new Set(Object.values(stored).flat().map(item => item.captureKey));
+  const unused = captures.filter(item => !used.has(item.captureKey)).map(item => "collector_pixels_" + item.captureKey);
+  if (unused.length) await chrome.storage.session.remove(unused);
+}
+
+function changeBasket(action) {
+  return writeSession(async () => {
+    const before = action.type === "remove" ? (await chrome.storage.session.get(BASKET_STORAGE_KEY))[BASKET_STORAGE_KEY] || [] : [];
+    const result = await mutateBasket(chrome.storage.session, action);
+    if (before.length) await releaseUnusedCaptures(before);
+    return result;
+  });
+}
+
+function appendSessionCapturedItem(tabId, item) {
+  return writeSession(async () => {
+    const key = "captured_items_" + tabId;
+    const prev = (await chrome.storage.session.get(key))[key] || [];
+    const captureKey = item.id;
+    const storedItem = { ...item, url: "capture:" + captureKey, captureKey, captureTabId: tabId };
+    const next = [storedItem, ...prev.filter(it => it.id !== item.id)].slice(0, 6);
+    await chrome.storage.session.set({ [key]: next, ["collector_pixels_" + captureKey]: item.url });
+    await releaseUnusedCaptures(prev.slice(5));
+    return storedItem;
+  });
 }
 
 async function getSessionCapturedItems(tabId) {
@@ -1036,9 +1091,9 @@ async function getSessionCapturedItems(tabId) {
 async function runAreaCaptureAndNotify(tabId = null) {
   const res = await startAreaCapture(tabId);
   if (res?.ok && res.item) {
-    const targetTabId = tabId || (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id || null;
+    const targetTabId = res.tabId;
     if (targetTabId) {
-      await appendSessionCapturedItem(targetTabId, res.item);
+      res.item = await appendSessionCapturedItem(targetTabId, res.item);
     }
     chrome.runtime.sendMessage({
       type: MSG.BG_AREA_CAPTURED,
@@ -1086,10 +1141,21 @@ function setupContextMenus() {
   });
 }
 
+async function showActionResult(tab, result) {
+  if (!tab?.id) return;
+  const message = result.error || result.message || (result.delivered ? "图片已导入工作台。" : "");
+  if (!message) return;
+  await chrome.action.setBadgeText({ tabId: tab.id, text: result.ok ? "✓" : "!" }).catch(() => {});
+  await chrome.action.setTitle({ tabId: tab.id, title: message }).catch(() => {});
+  await chrome.storage.session.set({ ["collector_notice_" + tab.id]: message });
+  chrome.runtime.sendMessage({ type: MSG.BG_ACTION_RESULT, payload: { tabId: tab.id, message } }).catch(() => {});
+}
+
 chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
   const menuId = String(info.menuItemId || "");
   if (menuId === "gs-area-capture") {
-    await runAreaCaptureAndNotify(tab?.id || null);
+    const result = await runAreaCaptureAndNotify(tab?.id || null).catch(error => ({ ok: false, error: error.message }));
+    if (!result.ok && !result.cancelled) await showActionResult(tab, result);
     return;
   }
   if (!menuId.startsWith("gs-send-image-")) return;
@@ -1100,7 +1166,8 @@ chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
 
   const site = detectSite(tab?.url || info.pageUrl || "");
   const upgraded = upgradeImageUrl(srcUrl, site.id);
-  await runImportBatch({
+  const result = await runImportBatch({
+    keepRejected: true,
     items: [
       {
         id: "ctx-0",
@@ -1114,12 +1181,15 @@ chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
     sourceTitle: tab?.title || "",
     sourceSite: site.name,
     activeTabId: tab?.id || null,
-  });
+  }).catch(error => ({ ok: false, error: error.message }));
+  await showActionResult(tab, result);
+
 });
 
 chrome.commands?.onCommand?.addListener(async (command, tab) => {
   if (command === "area-capture") {
-    await runAreaCaptureAndNotify(tab?.id || null);
+    const result = await runAreaCaptureAndNotify(tab?.id || null).catch(error => ({ ok: false, error: error.message }));
+    if (!result.ok && !result.cancelled) await showActionResult(tab, result);
   }
 });
 
@@ -1142,9 +1212,21 @@ chrome.runtime.onStartup?.addListener(async () => {
   await syncDynamicBridgeScripts(settings.workspaceOrigins);
 });
 
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.url || change.status === "loading") {
+    workspaceTabs.delete(tabId);
+    latestProbe.delete(tabId);
+  }
+});
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   workspaceTabs.delete(tabId);
-  chrome.storage.session.remove([`capture_session_${tabId}`, `captured_items_${tabId}`]).catch(() => {});
+  latestProbe.delete(tabId);
+  writeSession(async () => {
+    const captures = await getSessionCapturedItems(tabId);
+    await chrome.storage.session.remove(["collector_notice_" + tabId, "capture_session_" + tabId, "captured_items_" + tabId]);
+    await releaseUnusedCaptures(captures);
+  }).catch(() => {});
 });
 
 // ---- Message Router ----
@@ -1152,79 +1234,63 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== "string") return false;
 
-  // 1. Messages from gleam-bridge (workspace page)
-  if (message.type === MSG.PAGE_PING || message.type === MSG.PAGE_WORKSPACE_STATE) {
-    const tabId = sender.tab?.id;
-    const origin = normalizeOrigin(message.payload?.origin || sender.tab?.url || "");
-    if (tabId && origin) {
-      const prev = workspaceTabs.get(tabId);
-      const nextState = message.payload?.authenticated !== undefined ? message.payload : prev?.state || null;
-      const prevDigest = JSON.stringify(prev?.state || null);
-      const nextDigest = JSON.stringify(nextState);
-      const stateChanged = !prev || prevDigest !== nextDigest;
-
-      workspaceTabs.set(tabId, {
-        tabId,
-        origin,
-        url: message.payload?.url || sender.tab?.url || origin,
-        title: sender.tab?.title || "",
-        bridgeReady: true,
-        state: nextState,
-        updatedAt: Date.now(),
-      });
-      getSettings().then(async (settings) => {
-        const patch = {};
-        if (!settings.defaultWorkspaceUrl) patch.defaultWorkspaceUrl = origin;
-        if (!isBuiltinWorkspaceOrigin(origin) && !settings.workspaceOrigins.includes(origin)) {
-          patch.workspaceOrigins = [...settings.workspaceOrigins, origin];
-        }
-        if (Object.keys(patch).length) await saveSettings(patch);
-
-        // Auto-resume pending transfer matching this origin if authenticated
-        if (message.payload?.authenticated) {
-          const pending = await listPendingTransfers();
-          const matched = pending.find(
-            (item) => (!item.workspaceOrigin || item.workspaceOrigin === origin) && !resumingTransferIds.has(item.transferId),
-          );
-          if (matched) {
-            tryResumePendingTransfer(matched.transferId, tabId).catch(() => {});
-          }
-        }
-        if (stateChanged) {
-          chrome.runtime.sendMessage({ type: MSG.BG_WORKSPACE_UPDATED }).catch(() => {});
-        }
-      }).catch(() => {});
-    }
-    sendResponse({ ok: true, protocolVersion: EXTENSION_PROTOCOL_VERSION });
-    return false;
-  }
-
-  // Flow B: Workspace asks extension to open a product URL in a browser tab with Side Panel
-  if (message.type === MSG.PAGE_OPEN_URL) {
-    const url = String(message.payload?.url || "").trim();
-    const targetKind = normalizeTargetKind(message.payload?.targetKind);
-    const slot = normalizeTargetSlot(message.payload?.slot);
-    const sourceTabId = sender.tab?.id || null;
-    if (!isHttpUrl(url)) {
-      sendResponse({ ok: false, error: "链接地址无效" });
-      return false;
-    }
+  if ([MSG.PAGE_PING, MSG.PAGE_WORKSPACE_STATE, MSG.PAGE_OPEN_URL].includes(message.type)) {
+    // Chrome associates sidePanel.open with the original user gesture. Open the
+    // window panel before crossing an async boundary for an already verified document.
+    const current = workspaceTabs.get(sender.tab?.id);
+    const canOpen = message.type === MSG.PAGE_OPEN_URL && current?.documentId === sender.documentId &&
+      current?.origin === sender.origin && sender.frameId === 0 && isHttpUrl(message.payload?.url) &&
+      message.protocolVersion === EXTENSION_PROTOCOL_VERSION && sender.tab?.windowId != null;
+    const opening = canOpen ? chrome.sidePanel.open({ windowId: sender.tab.windowId }).then(() => true, () => false) : null;
     (async () => {
-      const created = await chrome.tabs.create({ url, active: true });
-      if (created?.id) {
-        await setCaptureSession(created.id, {
-          sourceTabId,
-          sourceOrigin: normalizeOrigin(sender.tab?.url || message.payload?.origin || ""),
-          targetKind,
-          slot,
-          openedAt: Date.now(),
-        });
-        if (chrome.sidePanel?.open && created.windowId) {
-          await chrome.sidePanel.open({ windowId: created.windowId }).catch(() => {});
+      const tabId = sender.tab?.id;
+      const origin = normalizeOrigin(sender.url);
+      const settings = await getSettings();
+      if (message.protocolVersion !== EXTENSION_PROTOCOL_VERSION || !tabId || sender.frameId !== 0 || !sender.documentId ||
+          (sender.documentLifecycle && sender.documentLifecycle !== "active") ||
+          sender.origin !== origin || !isWorkspaceOriginAllowed(origin, settings.workspaceOrigins)) {
+        return { ok: false, error: "工作台已解绑或采图协议不兼容。" };
+      }
+      const tab = await chrome.tabs.get(tabId);
+      if (normalizeOrigin(tab.url) !== origin) return { ok: false, error: "原工作台已离开。" };
+      const [frame] = await chrome.scripting.executeScript({ target: { tabId, documentIds: [sender.documentId] }, func: () => location.href });
+      if (frame.frameId !== 0 || frame.result !== tab.url) return { ok: false, error: "工作台文档已改变。" };
+      if (message.type === MSG.PAGE_WORKSPACE_STATE) {
+        const previous = workspaceTabs.get(tabId);
+        const state = message.payload || {};
+        workspaceTabs.set(tabId, { tabId, origin, url: tab.url, documentId: sender.documentId, state, bridgeReady: true,
+          protocolVersion: message.protocolVersion, updatedAt: Date.now() });
+        if (previous?.documentId !== sender.documentId || JSON.stringify(previous?.state) !== JSON.stringify(state)) {
+          notifyWorkspaceUpdated();
         }
       }
-      sendResponse({ ok: true, tabId: created?.id || null });
-    })().catch((error) => sendResponse({ ok: false, error: error?.message || "无法打开网页" }));
+      if (message.type !== MSG.PAGE_OPEN_URL) {
+        if (message.payload?.authenticated && !settings.defaultWorkspaceUrl) {
+          await saveSettings(current => current.defaultWorkspaceUrl || !isWorkspaceOriginAllowed(origin, current.workspaceOrigins)
+            ? {} : { defaultWorkspaceUrl: origin });
+        }
+        return { ok: true, protocolVersion: EXTENSION_PROTOCOL_VERSION };
+      }
+      const { url, targetKind, slot } = message.payload || {};
+      if (!isHttpUrl(url) || !Object.hasOwn(COMMERCE_TARGETS, targetKind) || !["reference", "product"].includes(slot)) {
+        return { ok: false, error: "网页地址或导入目标无效。" };
+      }
+      const created = await chrome.tabs.create({ url, active: true, windowId: tab.windowId });
+      await setCaptureSession(created.id, {
+        sourceTabId: tabId, sourceDocumentId: sender.documentId, sourceOrigin: origin, account: accountOf(workspaceTabs.get(tabId)),
+        targetKind, slot, openedAt: Date.now(),
+      });
+      const opened = await (opening || chrome.sidePanel.open({ windowId: created.windowId }).then(() => true, () => false));
+      if (!opened) return { ok: false, error: "商品页已打开。请点击浏览器工具栏的采图助手打开侧栏。" };
+      return { ok: true, tabId: created.id };
+    })().then(sendResponse).catch(error => sendResponse({ ok: false, error: error?.message || "工作台已离开。" }));
+    return true;
+  }
+
+  if (sender.url !== chrome.runtime.getURL("sidepanel/index.html")) return false;
+  if (message.type === MSG.BG_MUTATE_BASKET) {
+    changeBasket(message.payload)
+      .then(sendResponse).catch(error => sendResponse({ ok: false, error: "采图篮保存失败：" + error.message }));
     return true;
   }
 
@@ -1251,17 +1317,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         workspaces,
         pendingTransfers,
         activeTab: activeTab
-          ? { id: activeTab.id, url: activeTab.url || "", title: activeTab.title || "" }
+          ? { id: activeTab.id, windowId: activeTab.windowId, url: activeTab.url || "", title: activeTab.title || "" }
           : null,
         session,
         capturedItems,
+        notice: activeTab?.id ? (await chrome.storage.session.get("collector_notice_" + activeTab.id))["collector_notice_" + activeTab.id] : "",
       });
     })().catch((error) => sendResponse({ ok: false, error: error?.message || "读取状态失败" }));
     return true;
   }
 
   if (message.type === MSG.BG_SCAN_ACTIVE_TAB) {
-    scanActiveTab(message.payload?.tabId || null)
+    scanActiveTab(message.payload?.tabId || null, message.payload?.scanId)
       .then((res) => sendResponse(res))
       .catch((error) => sendResponse({ ok: false, error: error?.message || "扫描失败" }));
     return true;
@@ -1278,7 +1345,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       await ensureExtractorInjected(tab.id);
       const extMsg = message.type === MSG.BG_START_AUTO_SCROLL ? MSG.EXT_START_SCROLL : MSG.EXT_STOP_SCROLL;
-      const result = await chrome.tabs.sendMessage(tab.id, { type: extMsg });
+      const result = await chrome.tabs.sendMessage(tab.id, { type: extMsg, payload: { scanId: message.payload?.scanId } });
       return { ok: true, tabId: tab.id, ...result };
     })()
       .then((res) => sendResponse(res))
@@ -1289,18 +1356,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === MSG.BG_PREVIEW_IMAGE) {
     (async () => {
       const { url, fallbackUrl, sourceUrl } = message.payload || {};
-      const ruleId = nextDnrRuleId();
-      await setTemporaryRefererRule(ruleId, sourceUrl || "", [url, fallbackUrl].filter(Boolean));
-      try {
-        const downloaded = await fetchImageBinary(url, fallbackUrl, { preferHighRes: false });
-        const mime = downloaded.contentType && downloaded.contentType.startsWith("image/")
-          ? downloaded.contentType
-          : "image/jpeg";
-        const dataUrl = `data:${mime};base64,${arrayBufferToBase64(downloaded.buffer)}`;
-        return { ok: true, dataUrl };
-      } finally {
-        await clearTemporaryRefererRule(ruleId);
-      }
+      const downloaded = await fetchImageBinary(url, fallbackUrl, { preferHighRes: false, referer: sourceUrl });
+      const mime = downloaded.contentType.startsWith("image/") ? downloaded.contentType : "image/jpeg";
+      return { ok: true, dataUrl: "data:" + mime + ";base64," + arrayBufferToBase64(downloaded.buffer) };
     })()
       .then((res) => sendResponse(res))
       .catch((error) => sendResponse({ ok: false, error: error?.message || "预览读取失败" }));
@@ -1322,7 +1380,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === MSG.BG_START_AREA_CAPTURE) {
-    startAreaCapture(message.payload?.tabId || null)
+    runAreaCaptureAndNotify(message.payload?.tabId || null)
       .then((res) => sendResponse(res))
       .catch((error) => sendResponse({ ok: false, error: error?.message || "区域截屏失败" }));
     return true;
@@ -1330,39 +1388,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === MSG.BG_CANCEL_IMPORT) {
     const id = message.payload?.importId;
-    if (id && activeImportCancels.has(id)) {
-      activeImportCancels.get(id).abort();
-    } else {
-      for (const controller of activeImportCancels.values()) controller.abort();
-    }
-    sendResponse({ ok: true });
+    const controller = activeImportCancels.get(id);
+    if (controller && !controller.committed) controller.abort();
+    sendResponse({ ok: true, cancelled: Boolean(controller && !controller.committed), committed: Boolean(controller?.committed) });
     return false;
   }
 
   if (message.type === MSG.BG_BIND_WORKSPACE_ORIGIN) {
     (async () => {
       const origin = normalizeOrigin(message.payload?.url || message.payload?.origin || "");
-      const tabId = message.payload?.tabId || null;
       if (!origin) return { ok: false, error: "请输入有效的 http(s) 工作台地址。" };
 
-      const settings = await getSettings();
-      const nextOrigins = isBuiltinWorkspaceOrigin(origin)
-        ? settings.workspaceOrigins
-        : Array.from(new Set([...settings.workspaceOrigins, origin]));
-      const nextSettings = await saveSettings({
-        workspaceOrigins: nextOrigins,
+      const nextSettings = await saveSettings(current => ({
+        workspaceOrigins: [...current.workspaceOrigins, origin],
         defaultWorkspaceUrl: origin,
-      });
+      }));
 
       // Immediately inject gleam-bridge into matching open tabs
-      const matchingTabs = await chrome.tabs.query({ url: `${origin}/*` }).catch(() => []);
-      const targets = tabId ? [{ id: tabId }, ...matchingTabs.filter((t) => t.id !== tabId)] : matchingTabs;
+      const matchingTabs = await chrome.tabs.query({});
+      const targets = matchingTabs.filter(t => normalizeOrigin(t.url) === origin);
       for (const t of targets) {
         if (!t?.id) continue;
         await chrome.scripting.executeScript({
           target: { tabId: t.id },
           files: ["content/gleam-bridge.js"],
         }).catch(() => {});
+        await chrome.tabs.sendMessage(t.id, { type: "GS_CHECK_BINDING" }).catch(() => {});
       }
 
       const workspaces = await discoverWorkspaceTabs();
@@ -1376,19 +1427,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === MSG.BG_REMOVE_WORKSPACE_ORIGIN) {
     (async () => {
       const origin = normalizeOrigin(message.payload?.origin || "");
-      const settings = await getSettings();
-      const nextOrigins = settings.workspaceOrigins.filter((item) => item !== origin);
-      const nextDefault = settings.defaultWorkspaceUrl === origin
-        ? (nextOrigins[0] || "")
-        : settings.defaultWorkspaceUrl;
-      const nextSettings = await saveSettings({
-        workspaceOrigins: nextOrigins,
-        defaultWorkspaceUrl: nextDefault,
+      const nextSettings = await saveSettings(current => {
+        const workspaceOrigins = current.workspaceOrigins.filter(value => value !== origin);
+        return { workspaceOrigins, defaultWorkspaceUrl: normalizeOrigin(current.defaultWorkspaceUrl) === origin
+          ? workspaceOrigins[0] || "" : current.defaultWorkspaceUrl };
       });
+      for (const [tabId, tab] of workspaceTabs) {
+        if (tab.origin !== origin) continue;
+        workspaceTabs.delete(tabId);
+        await chrome.tabs.sendMessage(tabId, { type: "GS_DISABLE_BRIDGE" }).catch(() => {});
+      }
+      notifyWorkspaceUpdated();
       return { ok: true, settings: nextSettings };
     })()
-      .then((res) => sendResponse(res))
-      .catch((error) => sendResponse({ ok: false, error: error?.message || "移除失败" }));
+      .then(sendResponse)
+      .catch(error => sendResponse({ ok: false, error: error.message }));
     return true;
   }
 
@@ -1397,14 +1450,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const url = String(message.payload?.url || "").trim();
       const origin = normalizeOrigin(url);
       if (url && !origin) return { ok: false, error: "请输入有效的 http(s) 地址。" };
-      const settings = await getSettings();
-      const nextOrigins = origin
-        ? Array.from(new Set([...settings.workspaceOrigins, origin]))
-        : settings.workspaceOrigins;
-      const nextSettings = await saveSettings({
+      const nextSettings = await saveSettings(current => ({
         defaultWorkspaceUrl: url,
-        workspaceOrigins: nextOrigins,
-      });
+        workspaceOrigins: origin ? [...current.workspaceOrigins, origin] : current.workspaceOrigins,
+      }));
       return { ok: true, settings: nextSettings };
     })()
       .then((res) => sendResponse(res))
@@ -1440,15 +1489,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === MSG.BG_RESUME_PENDING_TRANSFER) {
-    tryResumePendingTransfer(message.payload?.transferId, message.payload?.tabId || null)
+    tryResumePendingTransfer(message.payload?.transferId, message.payload?.tabId || null, message.payload)
       .then((res) => sendResponse(res))
       .catch((error) => sendResponse({ ok: false, error: error?.message || "续传失败" }));
     return true;
   }
 
   if (message.type === MSG.BG_DISCARD_PENDING_TRANSFER) {
+    if (resumingTransferIds.has(message.payload?.transferId) || activeImportCancels.has(message.payload?.transferId)) {
+      sendResponse({ ok: false, error: "该批次正在导入，请稍后操作。" });
+      return false;
+    }
     deletePendingTransfer(message.payload?.transferId)
-      .then(() => sendResponse({ ok: true }))
+      .then(() => {
+        notifyWorkspaceUpdated();
+        sendResponse({ ok: true });
+      })
       .catch((error) => sendResponse({ ok: false, error: error?.message || "删除失败" }));
     return true;
   }

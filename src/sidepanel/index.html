@@ -90,7 +90,14 @@
       </section>
 
       <!-- Optional Contextual Banners (only shown when needed) -->
-      <section id="pendingBanner" class="sp-banner sp-banner-info" hidden></section>
+      <section id="pendingBanner" class="sp-banner sp-banner-info" aria-label="待导入批次" hidden>
+        <span id="pendingLabel"></span>
+        <select id="pendingSelect" class="sp-select-mini" aria-label="选择待导入批次" hidden></select>
+        <span class="sp-banner-actions">
+          <button id="pendingResume" type="button" class="sp-btn sp-btn-primary sp-btn-xs">继续导入</button>
+          <button id="pendingDiscard" type="button" class="sp-btn sp-btn-soft sp-btn-xs">丢弃</button>
+        </span>
+      </section>
       <section id="loginGateNotice" class="sp-banner sp-banner-warn" hidden></section>
 
       <!-- 3. Clean Tabs + Action Strip -->

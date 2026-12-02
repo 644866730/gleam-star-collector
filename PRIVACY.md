@@ -25,8 +25,8 @@ Gleam Star 电商采图助手（以下简称“本扩展”）非常重视您的
 | 数据类型 | 触发条件 | 处理与存储位置 | 保留期限 |
 |---|---|---|---|
 | 来源页网址、标题、商品信息及候选图片链接和尺寸 | 打开侧边栏、在侧边栏开启时切换页面或主动刷新 | 扩展读取当前页面，向来源网站或图片服务器请求图片预览。标签页信息也用于定位可接收图片的工作台 | 当前扫描结果随页面更新。加入采图篮或发起导入的内容按下列规则处理 |
-| 区域截图画面 | 用户点击「截屏」、使用网页右键菜单或按 `Alt+Shift+X` 时，扩展先截取当前标签页的可见区域，供用户拖动框选 | 可见画面在浏览器内裁剪。确认的选区进入候选列表，可能暂存在 `chrome.storage.session` 中。用户可将其加入采图篮、下载或导入工作台 | 按标签页保存的临时选区在关闭对应标签页或浏览器时清除。加入采图篮或发起导入后的保留期限见下文；已下载的文件由用户管理 |
-| 选中的图片及来源信息 | 点击导入、保存本地或使用图片右键菜单 | 在本地转换图片或打包为 ZIP，导入时通过工作台标签页投递文件；暂时无法投递时保存在本机 IndexedDB | 续传成功或手动丢弃时删除。待传批次在创建 15 分钟后失效，扩展下次读取该批次或列出待传任务时删除过期记录 |
+| 区域截图画面 | 用户点击「截屏」、使用网页右键菜单或按 `Alt+Shift+X` 时，用户先在来源页拖动框选，松手后扩展截取当前标签页的可见区域 | 完整画面只在扩展内裁剪，来源页只处理选区坐标。确认的选区进入候选列表，可能暂存在 `chrome.storage.session` 中。用户可将其加入采图篮、下载或导入工作台 | 按标签页保存的临时选区在关闭对应标签页或浏览器时清除。加入采图篮或发起导入后的保留期限见下文；已下载的文件由用户管理 |
+| 选中的图片及来源信息 | 点击导入、保存本地或使用图片右键菜单 | 在本地转换图片或打包为 ZIP，导入批次及目标工作台、账号标识先保存在本机 IndexedDB，按回执移除已接收文件 | 续传成功或手动丢弃时删除。待传批次在创建 15 分钟后失效，扩展下次列出待传任务时清除过期记录。工作台使用标签页会话存储保存批次编号、账号标识和接收索引，用于核对近 20 分钟的回执 |
 | 跨页采图篮 | 仅当用户主动点击「+ 采图篮」 | 浏览器会话存储 `chrome.storage.session` | 关闭浏览器后自动清空，或随时点击「清空篮」删除 |
 | 扩展偏好设置与已绑定工作台域名 | 用户主动修改设置或点击「绑定此站」 | 浏览器本地存储 `chrome.storage.local` | 保留至您手动移除或卸载扩展 |
 
@@ -77,8 +77,8 @@ Gleam Star Collector ("the Extension") respects your privacy and is designed wit
 ### 2. Data Processed Locally & Retention
 
 - While the side panel is open, the Extension reads the current page URL, title, available product information, image URLs and dimensions. It requests previews from the source site or image host and uses tab information to locate a receiving workspace. The current scan is refreshed when switching pages. Items added to the basket or imported are handled as described below.
-- Starting a capture from the side panel, page context menu or `Alt+Shift+X` takes a snapshot of the visible tab for you to select a region. Cropping takes place on your device. The selected region appears among the image candidates and may be cached in `chrome.storage.session` for that tab until the tab or browser closes. If you add it to the basket or import it, the retention periods below apply. You control any files saved to your downloads.
-- **Selected Images & Local ZIP Downloads:** When you import selected images, download locally, or use the image context menu, the Extension converts the files (or builds a local `.zip` archive) entirely on your device and delivers imports only to the receiving workspace tab together with the source page URL and title. If delivery is unavailable, the batch is held in local IndexedDB. It is removed on successful delivery or dismissal. A pending batch expires 15 minutes after creation and is removed the next time it is read or pending batches are listed.
+- Starting a capture from the side panel, page context menu or `Alt+Shift+X` lets you select a region on the page. After selection the extension captures the visible tab and crops it inside the extension. The source page handles only the selection coordinates. The selected region appears among the image candidates and may be cached in `chrome.storage.session` for that tab until the tab or browser closes. If you add it to the basket or import it, the retention periods below apply. You control any files saved to your downloads.
+- **Selected Images & Local ZIP Downloads:** When you import selected images, download locally, or use the image context menu, the Extension converts the files (or builds a local `.zip` archive) entirely on your device and delivers imports only to the receiving workspace tab together with the source page URL and title. Before delivery, the batch and its destination workspace and account identifier are held in local IndexedDB. It is removed on successful delivery or dismissal. A pending batch expires 15 minutes after creation and is removed the next time pending batches are listed. The workspace uses tab session storage for batch IDs, account identifiers and accepted file indices to verify receipts for up to 20 minutes.
 - **Cross-Page Basket:** Stored in `chrome.storage.session` and automatically cleared when the browser closes.
 - **User Preferences & Bound Workspace Origins:** Stored locally in `chrome.storage.local` until you remove them in Settings or uninstall the Extension.
 

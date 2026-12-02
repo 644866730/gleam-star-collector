@@ -146,6 +146,9 @@ export function detectLoginGate({ url = "", title = "", bodyText = "", hasLoginM
   const lowerUrl = String(url || "").toLowerCase();
   const lowerTitle = String(title || "").toLowerCase();
   const textSample = String(bodyText || "").slice(0, 1200);
+  if (detectSite(url).id === "xiaohongshu" && /你访问的页面不见了|笔记已删除|笔记不存在|笔记暂时无法浏览/.test(lowerTitle + " " + textSample.slice(0, 160))) {
+    return { blocked: true, unavailable: true, reason: "这篇笔记已失效或无法访问，请切换到可查看的笔记。" };
+  }
 
   if (
     /(login|passport|signin|sign-in|auth|sec\.taobao|punish|baxia|verify|captcha|validate)\./i.test(lowerUrl) ||
@@ -403,9 +406,9 @@ export function dedupeKeyForUrl(urlString) {
     parsed.hash = "";
     const dropParams = ["spm", "scm", "from", "t", "_", "timestamp", "rand"];
     for (const key of dropParams) parsed.searchParams.delete(key);
-    return `${parsed.origin}${parsed.pathname}${parsed.search}`.toLowerCase();
+    return parsed.href;
   } catch {
-    return String(urlString || "").toLowerCase();
+    return String(urlString || "");
   }
 }
 
