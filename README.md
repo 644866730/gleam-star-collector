@@ -4,9 +4,11 @@
 [![Privacy First](https://img.shields.io/badge/Privacy-No%20Cookies%20Permission-16a34a)](./PRIVACY.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-slate)](./LICENSE)
 
-基于浏览器原生右侧 **Side Panel（侧边栏）** 的高清参考图采集助手。全程复用你自己的浏览器登录态，在 **淘宝 / 天猫、1688、京东、拼多多、抖音商城、美团 / 大众点评、小红书、快手商城、得物、唯品会、苏宁易购、闲鱼、微店、有赞、饿了么** 以及 Amazon、Pinterest 和各类独立站中筛选高清图，本地转码后一键导入到 **Gleam Star** 工作台。
+在浏览器侧边栏挑选商品图片，或框选网页上可见的区域截图。把不同页面的素材放进采图篮后，可以保存到本地，也可以导入 Gleam Star 工作台。多张图片会打包为 ZIP，导入无限画布时可自动编组。
 
-> **隐私边界**：本扩展**不申请 `cookies` 权限**，绝不读取或上传任何第三方账号密码与 Cookie；所有图片下载、格式转码与长图切屏均在本地浏览器内完成。详见 [隐私政策 / Privacy Policy](./PRIVACY.md)。
+**[从 Chrome 网上应用店安装](https://chromewebstore.google.com/detail/njickhldkdjfpjhkomblldhfnmnifban)** · **[直接下载最新版 ZIP](https://github.com/644866730/gleam-star-collector/releases/latest/download/gleam-star-collector.zip)** · [查看版本记录](https://github.com/644866730/gleam-star-collector/releases)
+
+截图裁剪、图片转码和打包在浏览器内完成。选择导入后，工作台会收到所选文件及来源信息。[隐私政策 / Privacy Policy](./PRIVACY.md)
 
 ---
 
@@ -34,22 +36,16 @@
 
 ## 三、安装方法
 
-### 方式 1：从浏览器商店安装（发布后推荐）
-- Chrome 网上应用店 / Microsoft Edge 加载项商店搜索 **「Gleam Star 电商采图助手」** 安装即可。
+### 从 Chrome 网上应用店安装
 
-### 方式 2：开发者模式加载（本地开发 / 离线包试用）
-1. 下载最新源码或 Release 包，在仓库根目录执行构建：
-   ```bash
-   npm install
-   npm run build
-   ```
-   构建完成后会生成 `dist/` 目录。
-2. 在浏览器地址栏打开扩展管理页：
-   - **Chrome**：`chrome://extensions/`
-   - **Edge**：`edge://extensions/`
-3. 开启右上角 **「开发人员模式」**。
-4. 点击 **「加载解压缩的扩展」**，选择本项目的 `dist/` 目录。
-5. （可选）点击浏览器工具栏扩展图标，将「Gleam Star 电商采图助手」固定到工具栏。
+进入商店，点击「添加至 Chrome」。通过商店安装的扩展会随浏览器自动更新。[打开扩展页面](https://chromewebstore.google.com/detail/njickhldkdjfpjhkomblldhfnmnifban)
+
+### 用 ZIP 离线安装（Chrome 或 Edge）
+
+1. 下载已构建的扩展包，解压到一个可以长期保留的文件夹。[直接下载最新版 ZIP](https://github.com/644866730/gleam-star-collector/releases/latest/download/gleam-star-collector.zip)
+2. 在 Chrome 地址栏输入 `chrome://extensions/`，或在 Edge 输入 `edge://extensions/`。
+3. 开启「开发者模式」，点击「加载已解压的扩展程序」，选择解压后直接包含 `manifest.json` 的文件夹。
+4. 更新离线版本时，将新版解压覆盖到同一文件夹，然后在扩展管理页点击该扩展的刷新按钮。
 
 ---
 

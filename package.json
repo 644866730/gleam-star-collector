@@ -1,9 +1,9 @@
 {
   "name": "gleam-star-collector",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Gleam Star browser extension (MV3 Side Panel) for capturing high-resolution reference images into Gleam Star image generation and e-commerce workflows.",
+  "description": "Collect images and selected areas of a webpage in a browser side panel, then download your selection or import it into Gleam Star.",
   "license": "MIT",
   "homepage": "https://github.com/644866730/gleam-star-collector#readme",
   "repository": {

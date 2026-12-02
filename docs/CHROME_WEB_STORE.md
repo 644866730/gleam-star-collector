@@ -24,13 +24,20 @@
 - **名称（英文可选）**：`Gleam Star Reference Collector`
 - **简短说明（≤ 132 字符）**：
   - 中文摘要由 Chrome 从 [manifest.json](../manifest.json) 的 `description` 读取。商店长说明用操作步骤介绍选图、采图篮和导入，避免罗列平台名。[Chrome 商店关键词规范](https://developer.chrome.com/docs/webstore/troubleshooting/#keyword-stuffing)
-  - English: `Capture high-resolution reference images via Chrome Side Panel from major e-commerce pages into your Gleam Star workspace locally.`
+  - English: `Select images or capture part of a page, collect them in the side panel, then download your selection or import it into Gleam Star.`
 - **类别（Category）**：`Productivity`（效率工具）或 `Workflow & Planning`
 - **主页网址（Homepage URL）**：`https://github.com/644866730/gleam-star-collector`
 - **支持网址（Support URL）**：`https://github.com/644866730/gleam-star-collector/issues`
 - **隐私权政策网址（Privacy Policy URL）**：
-  - 直接可用链接：`https://github.com/644866730/gleam-star-collector/blob/main/PRIVACY.md`
-  - （可选更友好形式：在 GitHub 仓库 `Settings -> Pages` 开启 `main` 分支根目录部署后，可使用 `https://644866730.github.io/gleam-star-collector/PRIVACY`）
+  - 0.2.0 对应的公开政策为 [PRIVACY.md](https://github.com/644866730/gleam-star-collector/blob/v0.2.0/PRIVACY.md)。以后更新政策时同步更换商店中的版本链接。
+
+#### 中文商品说明
+
+在商品页打开 Gleam Star 侧边栏，勾选想留下的图片。需要保留局部细节时，点「截屏」并在当前网页拖动框选，松开鼠标即可把选区加入候选图片。
+
+跨页面比较素材时，先把图片加入「采图篮」。整理好顺序后，点下载按钮即可把单张图片保存为文件，或把多张图片一次下载为 ZIP。截图裁剪和打包都在浏览器内完成。
+
+要继续设计，打开并登录 Gleam Star 工作台，在侧边栏选择导入位置。你可以把参考图送入图片生成、放到无限画布上自动编组，或交给商品图工坊等工具处理。
 
 ### 2. 商店视觉素材规格清单
 | 素材 | 尺寸要求 | 状态 / 建议 |
@@ -47,7 +54,7 @@ Chrome Web Store 对每一项权限都会要求填写英文（或清晰英文+�
 
 ### 1. Single Purpose Description（单用途说明）
 > **English (Recommended):**  
-> Gleam Star Collector helps users preview, filter, normalize locally, and import reference images from e-commerce or web pages into their Gleam Star AI image generation and e-commerce design workspace via Chrome's native Side Panel.
+> Gleam Star Collector helps users collect visual references from webpages. They select images or crop a visible region, then save the selection locally or send it to their chosen Gleam Star workspace.
 
 ### 2. Permission Justifications（权限用途逐项说明）
 
@@ -68,15 +75,15 @@ Chrome Web Store 对每一项权限都会要求填写英文（或清晰英文+�
 - **`declarativeNetRequestWithHostAccess`**  
   Temporarily attaches session-scoped `Referer` headers (`tabIds: [-1]`) strictly while downloading user-selected images from e-commerce CDNs that enforce hotlink protection; rules are removed immediately after the download completes.
 - **`host_permissions` / `optional_host_permissions`**  
-  Pre-configured host permissions cover major e-commerce websites/CDNs and supported workspace domains (`https://gleamstar.online/*` and `https://*.gleamstar.online/*`) so users get zero-config workspace delivery and seamless image fetching without repetitive prompts. Optional host permissions allow users to enable cross-tab area capture, capture images from independent websites, or bind another custom workspace domain only upon explicit user consent.
+  Required hosts cover supported image source sites, their image servers, and Gleam Star workspaces, including localhost for self-hosted use. Other source sites or custom workspace origins are requested individually. If temporary access expires after a tab switch, clicking Capture again in the side panel requests optional `<all_urls>` for `captureVisibleTab`. The user can instead initiate a capture from the active tab's context menu or keyboard shortcut.
 
 ### 3. Remote Code（远程代码声明）
 - 选择：**`No, I am not using remote code`**
 - 说明：所有 JavaScript 均通过 `esbuild` 在构建阶段静态打包进扩展包内，不包含 `eval`、`new Function` 或任何远程脚本加载。
 
 ### 4. Data Usage Certifications（数据使用勾选）
-- 0.1.1 申报 **网站内容（Website content）** 和 **网络记录（Web history）**。扩展预览页面图片，导入时将所选图片、来源网址、标题及可用的商品信息交给工作台。浏览器本地处理的数据也在 Chrome 的披露范围内。[Chrome 用户数据说明](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq)
-- 0.1.1 商品详情使用[对应版本的公开隐私政策](https://github.com/644866730/gleam-star-collector/blob/63591504130ff06cb54c12355413ac9ee7b7d0c3/PRIVACY.md)。本机待传批次在 15 分钟后失效，扩展在下次读取批次或列出待传任务时删除过期记录。
+- 0.2.0 申报 **网站内容（Website content）** 和 **网络记录（Web history）**。扩展处理来源网址、标题、图片与用户主动截取的网页画面。选择导入时，工作台接收所选图片及来源信息。[Chrome 用户数据说明](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq)
+- 本机待传批次在 15 分钟后失效，扩展在下次读取批次或列出待传任务时删除过期记录。
 - 勾选底部三项合规认证（遵守 Chrome Web Store Limited Use 政策、不出售或转让用户数据、不用于无关用途或信用评估）。
 
 ---
