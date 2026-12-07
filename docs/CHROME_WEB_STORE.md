@@ -23,8 +23,7 @@
 - **名称（中文）**：`Gleam Star 电商采图助手`
 - **名称（英文可选）**：`Gleam Star Reference Collector`
 - **简短说明（≤ 132 字符）**：
-  - 中文摘要由 Chrome 从 [manifest.json](../manifest.json) 的 `description` 读取。商店长说明用操作步骤介绍选图、采图篮和导入，避免罗列平台名。[Chrome 商店关键词规范](https://developer.chrome.com/docs/webstore/troubleshooting/#keyword-stuffing)
-  - English: `Select images or capture part of a page, collect them in the side panel, then download your selection or import it into Gleam Star.`
+  - 商店通过清单的 `description` 读取各语言包中的 `extensionDescription`。[简体中文摘要](../_locales/zh_CN/messages.json) · [美国英语摘要](../_locales/en_US/messages.json)
 - **类别（Category）**：`Productivity`（效率工具）或 `Workflow & Planning`
 - **主页网址（Homepage URL）**：`https://github.com/644866730/gleam-star-collector`
 - **支持网址（Support URL）**：`https://github.com/644866730/gleam-star-collector/issues`
@@ -33,11 +32,13 @@
 
 #### 中文商品说明
 
-在商品页打开 Gleam Star 侧边栏，勾选想留下的图片。需要保留局部细节时，点「截屏」并在当前网页拖动框选，松开鼠标即可把选区加入候选图片。
+浏览商品页时，打开 Gleam Star 电商采图助手，就能在 Edge 侧边栏挑选主图、款式图和详情图，也可以框选网页上的一处细节。不同页面的素材都能放进同一个「采图篮」，整理后一起下载，或直接导入 Gleam Star 工作台。
 
-跨页面比较素材时，先把图片加入「采图篮」。整理好顺序后，点下载按钮即可把单张图片保存为文件，或把多张图片一次下载为 ZIP。截图裁剪和打包都在浏览器内完成。
+找图时，可以按尺寸和画幅比例筛选，也可以按清晰度排序。点击「加载详情」，侧边栏会收集随页面滚动才出现的图片。想保留面料纹理、包装上的排版或视频中的一帧，点击「截屏」或按 Alt+Shift+X，再拖动框选。松开鼠标，截图就会出现在侧边栏里。
 
-要继续设计，打开并登录 Gleam Star 工作台，在侧边栏选择导入位置。你可以把参考图送入图片生成、放到无限画布上自动编组，或交给商品图工坊等工具处理。
+在采图篮里可以调整图片顺序。单张保存为图片，多张自动打包为 ZIP，超长详情图还可以按屏切分。截图裁剪、图片转换和打包都在浏览器内完成，本地下载无需登录。
+
+登录工作台后，可以把选中的图片用作商品主图、详情页或图片生成的参考，也可以把多张素材一次导入无限画布，自动排列成组。
 
 ### 2. 商店视觉素材规格清单
 | 素材 | 尺寸要求 | 状态 / 建议 |

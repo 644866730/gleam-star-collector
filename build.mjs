@@ -93,6 +93,7 @@ function copyStaticAssets() {
   for (const [src, dest] of files) {
     copyFile(path.join(ROOT, src), path.join(DIST, dest));
   }
+  fs.cpSync(path.join(ROOT, "_locales"), path.join(DIST, "_locales"), { recursive: true });
   const iconsDir = path.join(ROOT, "icons");
   if (fs.existsSync(iconsDir)) {
     for (const file of fs.readdirSync(iconsDir)) {
@@ -106,6 +107,8 @@ function copyStaticAssets() {
 function verifyDist(manifest) {
   const required = [
     "manifest.json",
+    `_locales/${manifest.default_locale}/messages.json`,
+    "_locales/en_US/messages.json",
     manifest.background.service_worker,
     manifest.side_panel.default_path,
     "sidepanel/sidepanel.css",

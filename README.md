@@ -8,7 +8,7 @@
 
 **[从 Chrome 网上应用店安装](https://chromewebstore.google.com/detail/njickhldkdjfpjhkomblldhfnmnifban)** · **[从 Edge 加载项商店安装](https://microsoftedge.microsoft.com/addons/detail/agiccagbepbighnflogeiimlpehokjlm)** · **[直接下载最新版 ZIP](https://github.com/644866730/gleam-star-collector/releases/latest/download/gleam-star-collector.zip)** · [查看版本记录](https://github.com/644866730/gleam-star-collector/releases)
 
-0.2.1 需要 Chromium 116 或以上。工作台与扩展均使用协议 4 时可以导入。更新后请刷新已打开的工作台。旧版剩余的待传批次在原有效期内可继续导入。
+0.2.2 需要 Chromium 116 或以上。工作台与扩展均使用协议 4 时可以导入。更新后请刷新已打开的工作台。旧版剩余的待传批次在原有效期内可继续导入。
 
 截图裁剪、图片转码和打包在浏览器内完成。选择导入后，工作台会收到所选文件及来源信息。[隐私政策 / Privacy Policy](./PRIVACY.md)
 

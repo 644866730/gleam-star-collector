@@ -306,6 +306,20 @@ test("manifest enforces privacy boundary (no cookies permission) and side_panel 
   assert.ok(manifest.content_scripts[0].matches.includes("https://*.gleamstar.online/*"));
 });
 
+test("store listings resolve the manifest name and description in Simplified Chinese and US English", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  assert.equal(manifest.default_locale, "zh_CN");
+  assert.equal(manifest.name, "__MSG_extensionName__");
+  assert.equal(manifest.description, "__MSG_extensionDescription__");
+
+  for (const locale of ["zh_CN", "en_US"]) {
+    const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "_locales", locale, "messages.json"), "utf8"));
+    assert.ok(catalog.extensionName.message.trim(), `Missing extension name for ${locale}`);
+    const summary = catalog.extensionDescription.message.trim();
+    assert.ok(summary.length > 0 && summary.length <= 132, `Invalid store summary length for ${locale}`);
+  }
+});
+
 test("builtin workspace origin auto-binding covers root/subdomains and excludes admin/spoofed hosts", () => {
   // Auto-bound root, single-level, multi-level subdomains, and local dev
   assert.equal(isBuiltinWorkspaceOrigin("https://gleamstar.online"), true);
