@@ -6,7 +6,7 @@
 
 在浏览器侧边栏挑选商品图片，或框选网页上可见的区域截图。把不同页面的素材放进采图篮后，可以保存到本地，也可以导入 Gleam Star 工作台。多张图片会打包为 ZIP，导入无限画布时可自动编组。
 
-**[从 Chrome 网上应用店安装](https://chromewebstore.google.com/detail/njickhldkdjfpjhkomblldhfnmnifban)** · **[直接下载最新版 ZIP](https://github.com/644866730/gleam-star-collector/releases/latest/download/gleam-star-collector.zip)** · [查看版本记录](https://github.com/644866730/gleam-star-collector/releases)
+**[从 Chrome 网上应用店安装](https://chromewebstore.google.com/detail/njickhldkdjfpjhkomblldhfnmnifban)** · **[从 Edge 加载项商店安装](https://microsoftedge.microsoft.com/addons/detail/agiccagbepbighnflogeiimlpehokjlm)** · **[直接下载最新版 ZIP](https://github.com/644866730/gleam-star-collector/releases/latest/download/gleam-star-collector.zip)** · [查看版本记录](https://github.com/644866730/gleam-star-collector/releases)
 
 0.2.1 需要 Chromium 116 或以上。工作台与扩展均使用协议 4 时可以导入。更新后请刷新已打开的工作台。旧版剩余的待传批次在原有效期内可继续导入。
 
@@ -41,6 +41,10 @@
 ### 从 Chrome 网上应用店安装
 
 进入商店，点击「添加至 Chrome」。通过商店安装的扩展会随浏览器自动更新。[打开扩展页面](https://chromewebstore.google.com/detail/njickhldkdjfpjhkomblldhfnmnifban)
+
+### 从 Edge 加载项商店安装
+
+用 Microsoft Edge 打开商店页面，点击「获取」并确认添加扩展。[打开采图助手的 Edge 商店页面](https://microsoftedge.microsoft.com/addons/detail/agiccagbepbighnflogeiimlpehokjlm)
 
 ### 用 ZIP 离线安装（Chrome 或 Edge）
 
